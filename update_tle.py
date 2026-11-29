@@ -304,7 +304,9 @@ def omm_json_to_tle_text(raw):
     return ("\n".join(out) + "\n" if out else ""), bad
 
 
-ACTIVE_CACHE_MAX_AGE_H = 12   # Celestrak limits downloads per day, so reuse the list this long
+ACTIVE_CACHE_MAX_AGE_H = 12   # Celestrak limits downloads, so reuse the list this long
+FAILURE_BACKOFF_H = 6         # after a failed download, don't ask Celestrak again for this long: its rules
+                              # say to stop on any non-200 reply, and repeated retries get an address blocked
 
 
 def fetch_celestrak_active(cache_path=None, now_s=None):
@@ -325,6 +327,17 @@ def fetch_celestrak_active(cache_path=None, now_s=None):
     if cached and age_h is not None and 0 <= age_h < ACTIVE_CACHE_MAX_AGE_H:
         print(f"  Using the Celestrak active list saved {age_h:.1f} h ago (not downloading again).")
         return cached
+    backoff_path = cache_path + ".backoff" if cache_path else None
+    if backoff_path and os.path.exists(backoff_path):
+        try:
+            since_h = (now_s - os.path.getmtime(backoff_path)) / 3600.0
+        except OSError:
+            since_h = FAILURE_BACKOFF_H
+        if 0 <= since_h < FAILURE_BACKOFF_H:
+            print(f"  Celestrak failed {since_h:.1f} h ago - not asking again for another "
+                  f"{FAILURE_BACKOFF_H - since_h:.1f} h (it limits repeated requests). "
+                  f"Use --extra-tle FILE with a list you saved, or wait.")
+            return cached
     print(f"  Fetching Celestrak's active list for a name search ({CELESTRAK_ACTIVE_URL}) ...")
     try:
         with _open(CELESTRAK_ACTIVE_URL, 60) as resp:
@@ -334,9 +347,19 @@ def fetch_celestrak_active(cache_path=None, now_s=None):
         print(f"    {text.count(chr(10)) // 3} satellite(s) read" + (f", {bad} skipped" if bad else ""))
     except Exception as e:
         print(f"    failed: {e}")
+        if backoff_path:
+            try:
+                open(backoff_path, "w").write(f"{e}\n")
+            except OSError:
+                pass
         if cached:
             print(f"    using the copy saved {age_h:.1f} h ago instead.")
         return cached
+    if backoff_path and os.path.exists(backoff_path):
+        try:
+            os.unlink(backoff_path)
+        except OSError:
+            pass
     if cache_path and text.strip():
         try:
             with open(cache_path, "w") as f:

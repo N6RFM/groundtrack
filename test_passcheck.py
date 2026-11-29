@@ -678,5 +678,18 @@ except TimeoutError:
 expect("downloads: a server that keeps trickling data is cut off after the total time limit", _cut, True)
 expect("downloads: a normal response is read in full", _ut._read_all(_Resp("abc" * 50000), 5), "abc" * 50000)
 
+# --- update_tle: after a failed Celestrak download, don't ask again for a while ---
+_bd = _tf.mkdtemp(); _bp = os.path.join(_bd, "c.cache"); _bc = []
+_ut._open = lambda url, to: (_bc.append(url), (_ for _ in ()).throw(OSError("timed out")))[1]
+_ut.fetch_celestrak_active(_bp)
+_ut.fetch_celestrak_active(_bp)
+expect("celestrak backoff: a second run right after a failure does not ask again", len(_bc), 1)
+_ut.fetch_celestrak_active(_bp, now_s=time.time() + 7 * 3600)
+expect("celestrak backoff: it asks again once the pause is over", len(_bc), 2)
+_ut._open = lambda url, to: (_bc.append(url), _Resp(json.dumps([_OMM])))[1]
+_ut.fetch_celestrak_active(_bp, now_s=time.time() + 14 * 3600)
+expect("celestrak backoff: a success clears the pause", os.path.exists(_bp + ".backoff"), False)
+_ut._open = _real_open
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)

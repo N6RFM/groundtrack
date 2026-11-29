@@ -908,6 +908,10 @@ Celestrak limits how many downloads it allows per day, so `update_tle.py` asks i
 satellites are not looked up one by one (Celestrak never has them under those numbers), and the active list (fetched as JSON and converted, because Celestrak's plain TLE list leaves out every object numbered 100000 and up) is saved in
 `tle/.celestrak_active_omm.cache` and reused for 12 hours. If a fresh download is refused, the saved copy is used instead
 (matches still have to be under 14 days old).
+Celestrak's own rules say to ask no more than once an hour and to stop at the first non-200 reply, because repeated retries
+get an address blocked (connections then just hang). So after a failed download the script does not ask again for 6 hours
+(`tle/.celestrak_active_omm.cache.backoff`); it says so and uses what it has. Download the list once a day at most, from
+one computer, and use `--extra-tle` on the other.
 
 ### SatNOGS temporary IDs (98xxx): relabelling
 

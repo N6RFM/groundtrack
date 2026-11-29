@@ -46,8 +46,9 @@ and preflight again; either number works in `satellites.yaml`. See [scripts-refe
 active list by name (it prints each match). If it still warns that satellites were not found, save Celestrak's "active"
 list yourself (the JSON form, `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`) and run
 `python3 update_tle.py --extra-tle FILE`, or put a TLE in `custom_tle_file`. Celestrak sometimes answers `503` or limits
-downloads per day; wait and retry, and don't keep re-running it, because each run asks again unless the list was saved
-within the last 12 hours.
+downloads; if it does, don't keep retrying: it asks for no more than one request an hour and blocks addresses that ignore its
+errors (connections then just hang, including `curl`). The script waits 6 hours after a failure before asking again. If one
+computer is blocked, download the list on another (once a day at most) and use `--extra-tle` on the blocked one.
 
 **A pass fails with `ERROR during pass (TypeError("unsupported operand type(s) for -: 'NoneType' and 'GeographicPosition'"))`**
 The executor had no orbit for that satellite. `run_passes.py` used to read the TLE file only once, when it started, so a
