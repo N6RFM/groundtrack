@@ -910,7 +910,9 @@ satellites are not looked up one by one (Celestrak never has them under those nu
 (matches still have to be under 14 days old).
 Celestrak's own rules say to ask no more than once an hour and to stop at the first non-200 reply, because repeated retries
 get an address blocked (connections then just hang). So after a failed download the script does not ask again for 6 hours
-(`tle/.celestrak_active_omm.cache.backoff`); it says so and uses what it has. Download the list once a day at most, from
+(`tle/.celestrak_active_omm.cache.backoff`) - 24 hours after a `403 Forbidden`, which means Celestrak is limiting the address
+- and says so and uses what it has. A list you give with `--extra-tle` is saved as the list too (dated as the file is), so a later
+plain run, or the GUI button, reuses it for 12 hours instead of asking Celestrak again. Download the list once a day at most, from
 one computer, and use `--extra-tle` on the other.
 
 ### SatNOGS temporary IDs (98xxx): relabelling

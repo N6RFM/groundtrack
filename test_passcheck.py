@@ -691,5 +691,18 @@ _ut.fetch_celestrak_active(_bp, now_s=time.time() + 14 * 3600)
 expect("celestrak backoff: a success clears the pause", os.path.exists(_bp + ".backoff"), False)
 _ut._open = _real_open
 
+_fd = _tf.mkdtemp(); _fp = os.path.join(_fd, "c.cache"); _fc = []
+_ut._open = lambda url, to: (_fc.append(url), (_ for _ in ()).throw(OSError("HTTP Error 403: Forbidden")))[1]
+_ut.fetch_celestrak_active(_fp)
+expect("celestrak backoff: after a 403 it waits a full day, not 6 hours",
+       (_ut.fetch_celestrak_active(_fp, now_s=time.time() + 7 * 3600), len(_fc)), ("", 1))
+_ut.fetch_celestrak_active(_fp, now_s=time.time() + 25 * 3600)
+expect("celestrak backoff: ...and asks again after 24 h", len(_fc), 2)
+_ut.save_active_cache(_fp, "0 X\n1 a\n2 b\n", time.time() - 3600)
+_n_before = len(_fc)
+expect("supplied list: saved as the cache, dated as the file; a plain run reuses it and clears the pause",
+       (_ut.fetch_celestrak_active(_fp), len(_fc) - _n_before, os.path.exists(_fp + ".backoff")), ("0 X\n1 a\n2 b\n", 0, False))
+_ut._open = _real_open
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)

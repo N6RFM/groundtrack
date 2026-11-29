@@ -305,8 +305,25 @@ def omm_json_to_tle_text(raw):
 
 
 ACTIVE_CACHE_MAX_AGE_H = 12   # Celestrak limits downloads, so reuse the list this long
+FORBIDDEN_BACKOFF_H = 24      # a 403 means Celestrak is limiting this address: back off for a day
 FAILURE_BACKOFF_H = 6         # after a failed download, don't ask Celestrak again for this long: its rules
                               # say to stop on any non-200 reply, and repeated retries get an address blocked
+
+
+def save_active_cache(cache_path, text, mtime):
+    """Keep a list the user supplied as the saved list, dated as the file was, so a later plain run
+    (or the GUI button) reuses it instead of asking Celestrak again."""
+    if not text.strip():
+        return
+    try:
+        with open(cache_path, "w") as f:
+            f.write(text)
+        os.utime(cache_path, (mtime, mtime))
+        for stale in (cache_path + ".backoff",):
+            if os.path.exists(stale):
+                os.unlink(stale)
+    except OSError:
+        pass
 
 
 def fetch_celestrak_active(cache_path=None, now_s=None):
@@ -331,11 +348,12 @@ def fetch_celestrak_active(cache_path=None, now_s=None):
     if backoff_path and os.path.exists(backoff_path):
         try:
             since_h = (now_s - os.path.getmtime(backoff_path)) / 3600.0
+            wait_h = FORBIDDEN_BACKOFF_H if "403" in open(backoff_path, errors="replace").read() else FAILURE_BACKOFF_H
         except OSError:
-            since_h = FAILURE_BACKOFF_H
-        if 0 <= since_h < FAILURE_BACKOFF_H:
+            since_h, wait_h = FAILURE_BACKOFF_H, FAILURE_BACKOFF_H
+        if 0 <= since_h < wait_h:
             print(f"  Celestrak failed {since_h:.1f} h ago - not asking again for another "
-                  f"{FAILURE_BACKOFF_H - since_h:.1f} h (it limits repeated requests). "
+                  f"{wait_h - since_h:.1f} h (it limits repeated requests). "
                   f"Use --extra-tle FILE with a list you saved, or wait.")
             return cached
     print(f"  Fetching Celestrak's active list for a name search ({CELESTRAK_ACTIVE_URL}) ...")
@@ -487,6 +505,9 @@ def main():
                     sys.exit(f"--extra-tle {args.extra_tle} looks like JSON but isn't a Celestrak list: {e}")
                 print(f"  Read {args.extra_tle} as Celestrak JSON ({text.count(chr(10)) // 3} satellite(s)"
                       + (f", {bad} skipped" if bad else "") + ").")
+            save_active_cache(os.path.join(os.path.dirname(os.path.abspath(tle_path)) or ".",
+                                           ".celestrak_active_omm.cache"), text,
+                              os.path.getmtime(os.path.expanduser(args.extra_tle)))
         else:
             text = fetch_celestrak_active(os.path.join(
                 os.path.dirname(os.path.abspath(tle_path)) or ".", ".celestrak_active_omm.cache"))
