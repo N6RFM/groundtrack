@@ -48,7 +48,8 @@ list yourself (the JSON form, `https://celestrak.org/NORAD/elements/gp.php?GROUP
 `python3 update_tle.py --extra-tle FILE`, or put a TLE in `custom_tle_file`. Celestrak sometimes answers `503` or limits
 downloads; if it does, don't keep retrying: it asks for no more than one request an hour and blocks addresses that ignore its
 errors (connections then just hang, including `curl`). The script waits 6 hours after a failure before asking again. If one
-computer is blocked, download the list on another (once a day at most) and use `--extra-tle` on the blocked one.
+computer is blocked, save the list on another network or a VPN (once a day at most) and load it with the GUI's "Load TLE file..."
+button, or `--extra-tle FILE`, on the blocked one.
 
 **A pass fails with `ERROR during pass (TypeError("unsupported operand type(s) for -: 'NoneType' and 'GeographicPosition'"))`**
 The executor had no orbit for that satellite. `run_passes.py` used to read the TLE file only once, when it started, so a

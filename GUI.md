@@ -179,6 +179,7 @@ later, if that becomes worth doing.
 
 | Button | What it actually runs |
 |---|---|
+| Load TLE file... | Opens a file chooser and runs `update_tle.py --extra-tle FILE`: the normal SatNOGS update plus a by-name search of a Celestrak list you saved yourself - for when Celestrak is blocking this computer. Save Celestrak's "active" list (the JSON form, `https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json`) from another network or a VPN, then pick the file here. A TLE file also works. The list is then reused for 12 hours, so "Run update_tle.py" doesn't ask Celestrak again |
 | Run update_tle.py | `update_tle.py` with no flags - fetches every configured satellite's TLE from SatNOGS in one bulk download (including "temporary ID" satellites too new for Celestrak's official catalog), falling back to an individual Celestrak lookup per-satellite for anything SatNOGS doesn't have, and then to a by-name search of Celestrak's "active" list for any temporary-ID satellite still missing (the list is saved for 12 hours; the output shows each match) |
 | Run preflight.py (full check) | exactly that, captured and shown in the output pane |
 | Run doctor.py | exactly that |

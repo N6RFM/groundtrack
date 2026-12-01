@@ -407,6 +407,10 @@ class GroundtrackGUI(tk.Tk):
         row3.pack(fill="x", padx=8, pady=4)
         ttk.Button(row3, text="Run update_tle.py",
                    command=self.run_update_tle).pack(side="left", padx=(0, 6))
+        ttk.Button(row3, text="Load TLE file...",
+                   command=self.load_tle_file).pack(side="left", padx=(0, 6))
+        ttk.Label(row3, text="(Celestrak blocking this computer? Save its list on another network, "
+                             "then load the file here)").pack(side="left", padx=4)
 
         row2 = ttk.LabelFrame(self.content, text="Checks and maintenance")
         row2.pack(fill="x", padx=8, pady=4)
@@ -1180,6 +1184,20 @@ class GroundtrackGUI(tk.Tk):
 
     def run_update_tle(self):
         self.run_cmd([sys.executable, station.script_path("update_tle.py")])
+        self.refresh()
+
+    def load_tle_file(self):
+        """update_tle.py --extra-tle FILE: the usual SatNOGS update, plus a by-name search of a Celestrak list
+        you saved yourself (for example from another network or a VPN when this computer is blocked).
+        Accepts Celestrak's JSON list (preferred) or a TLE file. Nothing is downloaded from Celestrak."""
+        start = os.path.expanduser("~/Downloads")
+        path = filedialog.askopenfilename(
+            title="Open a Celestrak list or TLE file",
+            initialdir=start if os.path.isdir(start) else os.path.expanduser("~"),
+            filetypes=[("Celestrak list or TLE file", "*.json *.tle *.txt *.3le"), ("All files", "*")])
+        if not path:
+            return
+        self.run_cmd([sys.executable, station.script_path("update_tle.py"), "--extra-tle", path])
         self.refresh()
 
     def show_schedule(self):
