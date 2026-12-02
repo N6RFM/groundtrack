@@ -153,11 +153,11 @@ Every request identifies itself with `User-Agent: groundtrack/0.1
 (+https://github.com/N6RFM/groundtrack)` (the `USER_AGENT` constant in the
 script) - SatNOGS blocks Python's default urllib agent.
 Nothing to specify per-satellite - every satellite in `satellites.yaml`
-is covered automatically by both sources, so there's no flag to remember
+is covered automatically (SatNOGS, then Celestrak, then a by-name search for temporary-ID satellites), so there's no flag to remember
 to pass when a new one gets added. With `radios.yaml` (multi-station mode -
 see `station.py` below) it covers every station's satellites in one run and
 ignores `--radio`: the stations share one TLE file, and this rebuilds that
-whole file from whichever satellites it's given, so reading just one
+whole file from whichever satellites it's given (a satellite that can't be refreshed keeps its previous TLE for up to 14 days), so reading just one
 station's list would drop the others' TLEs.
 
 For a satellite too new for either source to have picked up at all (not

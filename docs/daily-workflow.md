@@ -58,7 +58,7 @@ it's testing the pipeline's wiring, not decoding a real signal.
 ## Daily workflow
 
 ```
-# 1. refresh TLEs (cron this)
+# 1. refresh TLEs (cron this; at most about once a day - see the note below)
 python3 update_tle.py
 
 # 2. sanity-check everything before touching hardware/schedules
@@ -161,6 +161,13 @@ continuing.
 python3 update_tle.py
 python3 doctor.py
 ```
+`update_tle.py` gets most satellites from SatNOGS and finds the newest ones by name in Celestrak's active list, which it
+downloads at most every 12 hours, because Celestrak limits repeated requests (and blocks addresses that ignore its errors). If
+Celestrak can't be reached from this computer, a satellite that can't be refreshed keeps its previous TLE for up to 14 days.
+To refresh anyway, save Celestrak's list on another network or a VPN (once a day at most) and load it with the GUI's
+**Load TLE file...** button or `python3 update_tle.py --extra-tle FILE` (details in `scripts-reference.md`). After a refresh,
+re-plan (`plan_passes.py`) so the queue uses the new orbits.
+
 Confirm `update_tle.py` reports every configured satellite covered, with
 no `MISSING from TLE file` lines (a satellite covered only by
 `custom_tle_file`, if you've set one, counts as covered too). Confirm `doctor.py` ends in `0 failed` -

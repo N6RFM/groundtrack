@@ -253,7 +253,8 @@ The one thing stations share. Point every station's `tle_file` (and
 satellite tracked on both radios is fetched once.
 
 `update_tle.py` is the one script that deliberately spans stations, and ignores
-`--radio`: it rebuilds the whole TLE file from whichever satellites it's given,
+`--radio`: it rebuilds the whole TLE file from whichever satellites it's given
+(a satellite it can't refresh keeps its previous TLE for up to 14 days),
 so reading only one station's list would silently drop the other's TLEs the
 next time it ran. It refuses, rather than guess, if two stations name different
 TLE files.

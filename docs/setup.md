@@ -117,7 +117,10 @@
    ```
    Fetches every configured satellite's TLE from SatNOGS in one bulk
    download - including "temporary ID" satellites too new for
-   Celestrak/Space-Track's official catalog to have picked up yet. For one
+   Celestrak/Space-Track's official catalog to have picked up yet (those it
+   finds by name in Celestrak's active list, which it downloads at most every
+   12 hours; if Celestrak is blocking this computer, save the list elsewhere
+   and use the GUI's "Load TLE file..." button). For one
    too new even for that, set `custom_tle_file` in `satellites.yaml` to a
    file you maintain by hand - never touched by this script. A NORAD listed
    there always uses your entry, over the catalog's (see
