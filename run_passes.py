@@ -132,6 +132,24 @@ def crash_outcome(key, launch_attempts, finished_passes):
     return "retry", attempt
 
 
+def hold_wrapper(cmd, sat_cfg, cfg):
+    """Run a pass's command under N6RFM/lorascan's tools/lorascan_hold.py, so the lorascan scanner lets go of the shared radio
+    at AOS and takes it back after LOS. Off unless satellites.yaml names the wrapper:
+
+        lorascan_hold_script: ~/lorascan/tools/lorascan_hold.py
+        lorascan_url: http://127.0.0.1:8080          # optional: the scanner's web UI (this is the default)
+
+    A satellite on a different radio than the scanner's sets `lorascan_hold: false` in its own entry. cmd is the list
+    build_launch_command made: [python, -u, script, flags...]."""
+    wrapper = cfg.get("lorascan_hold_script")
+    if not wrapper or sat_cfg.get("lorascan_hold") is False:
+        return cmd
+    out = [sys.executable, "-u", os.path.expanduser(str(wrapper))]
+    if cfg.get("lorascan_url"):
+        out += ["--scanner", str(cfg["lorascan_url"])]
+    return out + ["--"] + list(cmd[2:])
+
+
 def script_accepts_flag(script, flag, timeout_s=60):
     """Asks the compiled flowgraph itself, via its own --help, whether it
     accepts a flag - the only check that reflects what will actually
@@ -868,6 +886,7 @@ def main():
                         notify("Satellite pass starting", f"{sat_cfg['name']} - AOS")
                     cmd, record_iq_value = build_launch_command(
                         sat_cfg, p, args.record_iq, iq_capable, record_iq_ok)
+                    cmd = hold_wrapper(cmd, sat_cfg, cfg)
                     if attempt == 1 and not precheck_pass(sat_cfg, p, record_iq_value, tles.get(p["norad"]),
                                                           args.strict_precheck, notify_enabled):
                         finished_passes.add(key)      # never launched: don't keep trying for the whole window

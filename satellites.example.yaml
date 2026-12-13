@@ -7,6 +7,11 @@ tle_file: tle/amateur.txt   # EDIT: keep this refreshed from Celestrak/Space-Tra
 
 rig_port: 4531      # this station's main rigctld port - the Doppler channel its flowgraphs share (a flowgraph on a second receiver on the same antenna polls another port and gets its own: see docs/stations.md)
 
+# Share this station's SDR with a running N6RFM/lorascan scanner (optional - see docs/stations.md): each pass then asks the
+# scanner to let go of the radio at AOS and gives it back after LOS. A satellite on a different radio sets `lorascan_hold: false`.
+# lorascan_hold_script: ~/lorascan/tools/lorascan_hold.py
+# lorascan_url: http://127.0.0.1:8080       # the scanner's web UI (this is the default)
+
 notify: false       # set true for desktop notifications at AOS/LOS (needs notify-send)
 
 # Antenna rotor (optional - omit both keys to run without rotor control).

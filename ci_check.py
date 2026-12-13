@@ -60,6 +60,7 @@ STATION_EXEMPT = {
     "setup_dashboard_tunnel.py": "installs services for the folder it is run from; no station state",
     "schedule_sync.py": "a library: works on the schedule.yaml of the station folder its caller already chose",
     "test_passcheck.py": "a self-test: builds its own temporary station folder, touches no real one",
+    "test_lorascan_hold.py": "a self-test: only builds command lists in memory, touches no station",
     "status.py": "reads every station on this computer itself (like update_computer.py), changing nothing",
     "passinfo.py": "a library: formats pass details already read from a schedule.yaml it is handed",
     "passcheck.py": "a library: works on the satellite config and flowgraph it is handed",
