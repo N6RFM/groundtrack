@@ -347,6 +347,20 @@ root, remove the `../` from `tle_file`/`custom_tle_file` (or copy back the
 original from `.pre_stations_backup/satellites.yaml`), and delete `radios.yaml`.
 The scripts behave as before the moment `radios.yaml` is gone.
 
+## Sharing orbital elements with lorascan
+
+[lorascan](https://github.com/N6RFM/lorascan) and groundtrack both need Celestrak's active list, and Celestrak firewalls an address that asks too often. On
+a computer that runs both (and either may run first), the list lives in one folder, `~/satelements/`, with a small state file and
+a lock; `shared_elements.py` (the same file in both repositories) decides who downloads. The first program that needs a newer list
+downloads it, the second reads it, and a refusal holds both back for 24 hours. Each station still downloads for itself. Details,
+the rules and a check command: [lorascan docs/elements.md](https://github.com/N6RFM/lorascan/blob/main/docs/elements.md#one-celestrak-download-for-every-program-on-the-computer).
+
+For a regular refresh add one line next to lorascan's own (`crontab -e`; lorascan's runs at :17 every 4 hours):
+
+```
+47 */6 * * * cd $HOME/groundtrack && python3 update_tle.py >> $HOME/groundtrack/update_tle.cron.log 2>&1
+```
+
 ## Sharing a radio with a lorascan scanner
 
 If the same Airspy also runs an [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner between passes, only one of them

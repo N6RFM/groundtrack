@@ -273,6 +273,14 @@ The message says what and how to fix it. It doesn't stop the pass (the decoder s
 The NORAD number in `satellites.yaml` probably has a typo. Find the satellite at https://db.satnogs.org and fix it with
 `python3 edit_satellite.py NAME --norad N`. A satellite too new for SatNOGS can stay as it is, with its TLE in `tle/custom.txt`.
 
+### `update_tle.py` says Celestrak refused a request and "nobody asks again before ..."
+
+Celestrak answered `403` (or `429`) to this computer, and the shared folder (`~/satelements/state.json`, shared with
+[lorascan](https://github.com/N6RFM/lorascan)) holds both programs back for 24 hours (6 hours for other refusals) so the address is not blocked.
+Whichever program asked, both wait; the saved list, if any, is still read. Wait, or load a list saved on another network with
+`--extra-tle FILE`. Do not delete `state.json` to "try again": repeating a refused request is what gets an address firewalled.
+`python3 -c "import shared_elements as s; print(s.describe())"` shows the state.
+
 ### I lost satellites.yaml or my flowgraphs (disk failure, wrong delete)
 
 Restore from your last backup: see [Backup and restore](backup.md). `python3 backup_state.py --restore` shows what it would bring back before it changes anything.

@@ -204,6 +204,7 @@ groundtrack/
 ├── toggle_satellite.py      # enable/disable a satellite without deleting its config
 ├── update_tle.py            # refreshes tle_file - SatNOGS primary, Celestrak fallback, then a by-name search for temporary-ID satellites
 │                             #   (custom_tle_file, if set, is read but never written to)
+├── shared_elements.py       # the Celestrak active list shared with lorascan (~/satelements): one download for both programs
 ├── ci_check.py              # portable checks - what CI runs on every push
 ├── regen_all.sh             # grcc every .grc, then run preflight.py
 ├── Makefile                 # make build / check / status / doctor

@@ -905,15 +905,28 @@ satellite that couldn't be refreshed keeps the TLE it had in the previous `tle/a
 antenna and Doppler at the wrong place. Repeat the run, or use `--extra-tle`, when you have a fresh list.
 
 Celestrak limits how many downloads it allows per day, so `update_tle.py` asks it as little as possible: temporary-ID
-satellites are not looked up one by one (Celestrak never has them under those numbers), and the active list (fetched as JSON and converted, because Celestrak's plain TLE list leaves out every object numbered 100000 and up) is saved in
-`tle/.celestrak_active_omm.cache` and reused for 12 hours. If a fresh download is refused, the saved copy is used instead
-(matches still have to be under 14 days old).
-Celestrak's own rules say to ask no more than once an hour and to stop at the first non-200 reply, because repeated retries
-get an address blocked (connections then just hang). So after a failed download the script does not ask again for 6 hours
-(`tle/.celestrak_active_omm.cache.backoff`) - 24 hours after a `403 Forbidden`, which means Celestrak is limiting the address
-- and says so and uses what it has. A list you give with `--extra-tle` is saved as the list too (dated as the file is), so a later
-plain run, or the GUI button, reuses it for 12 hours instead of asking Celestrak again. Download the list once a day at most, from
-one computer, and use `--extra-tle` on the other.
+satellites are not looked up one by one (Celestrak never has them under those numbers), and the active list (fetched as JSON and
+converted, because Celestrak's plain TLE list leaves out every object numbered 100000 and up) is **shared with
+[lorascan](https://github.com/N6RFM/lorascan) through one folder, `~/satelements/`** (or the folder named in `$SATELEMENTS_DIR`). See
+"Sharing orbital elements with lorascan" in [stations.md](stations.md#sharing-orbital-elements-with-lorascan).
+
+- The file is reused for 12 hours, however it got there. Whichever program runs first downloads it and the other reads it, so a
+  computer that runs both never asks Celestrak twice.
+- A refusal is remembered in the shared folder and holds both programs back: 24 hours after a `403 Forbidden` or `429` (Celestrak is
+  limiting the address), 6 hours after other failures of the list download. A `404` for a single satellite only means Celestrak
+  does not have it and blocks nobody.
+- Celestrak is never asked again within 2 h 5 min of the last request, nor after 60 MB in 24 hours.
+- Each run prints how old the shared file is and which program fetched it; if nothing can be read or downloaded, the script says so
+  and uses what it has (matches still have to be under 14 days old).
+- A list you give with `--extra-tle` (the JSON form) is placed in the shared folder too, dated as the file is, so a later plain
+  run, the GUI button and lorascan reuse it instead of asking Celestrak again. Download the list once a day at most, from one
+  computer, and use `--extra-tle` on the other.
+- A **temporary** set from SatNOGS (ID 98xxx) is an estimate. The run labels it `TEMPORARY` with its epoch age and warns when it
+  is older than 1.5 days; as soon as the shared Celestrak list holds the object by name, the official set replaces it. The shared
+  list is only read for this, never downloaded for it.
+
+`python3 -c "import shared_elements as s; print(s.describe())"` shows the file's age and who fetched it. `shared_elements.py` is
+the same standard-library file as in lorascan; neither program imports the other.
 
 ### SatNOGS temporary IDs (98xxx): relabelling
 

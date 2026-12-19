@@ -21,6 +21,10 @@ re-clicking "Engage" in Gpredict, no reconnecting your decoder every
 AOS. Satellites with no decoder yet just record raw IQ for later
 analysis; nothing else in the toolkit requires one.
 
+**Works beside lorascan.** On a computer that also runs the [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner, the two programs
+share the radio between passes ([how](docs/stations.md#sharing-a-radio-with-a-lorascan-scanner)) and one Celestrak download of orbital
+elements ([how](docs/stations.md#sharing-orbital-elements-with-lorascan)), so Celestrak is asked once, not twice.
+
 **What it assumes you already have:** GNU Radio 3.10+ with an SDR
 supported by `gr-osmosdr` (developed against an Airspy), `gr-satellites`
 installed (only needed for satellites that decode - recording-only
