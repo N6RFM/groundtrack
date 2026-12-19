@@ -93,6 +93,8 @@ MAX_EPOCH_AGE_DAYS = 14        # older data is not worth planning passes with
 # "Python-urllib/3.x" agent is commonly blocked by servers (SatNOGS
 # did exactly that), and a descriptive agent with a project URL lets
 # the operators see who is calling and contact us if needed.
+import shared_elements   # one CelesTrak download shared with lorascan (same file in both programs)
+
 USER_AGENT = "groundtrack/0.1 (+https://github.com/N6RFM/groundtrack)"
 
 
@@ -161,7 +163,21 @@ def fetch_celestrak_one(norad):
     """Fallback for a single satellite SatNOGS didn't have. Returns
     (tle0, tle1, tle2) or None. Tries a plain TLE first (catalog numbers below
     100000), then Celestrak's OMM/JSON, converted to a TLE - the only form it has for
-    an object numbered 100000 or higher."""
+    an object numbered 100000 or higher.
+
+    The folder shared with lorascan is looked at first (a fresh Celestrak active list holds the object, so no request is made),
+    and nothing is asked while a refusal recorded there is holding."""
+    rec = shared_record(norad)
+    if rec:
+        try:
+            print(f"    found in the shared Celestrak list ({shared_elements.describe()})")
+            return omm_to_tle(rec)
+        except (KeyError, ValueError, TypeError):
+            pass
+    until = shared_elements.blocked_until()
+    if until:
+        print(f"    Celestrak refused a request recently - not asking again before {time.strftime('%H:%M', time.localtime(until))}")
+        return None
     if norad < 100000:
         url = CELESTRAK_CATNR_URL.format(catnr=norad)
         try:
@@ -169,6 +185,7 @@ def fetch_celestrak_one(norad):
                 data = _read_all(resp, 30)
         except Exception as e:
             print(f"    Celestrak fallback for {norad} failed: {e}")
+            note_refusal(e)
             data = ""
         lines = [l.rstrip("\n") for l in data.splitlines() if l.strip()]
         if len(lines) >= 3 and lines[1].startswith("1 ") and lines[2].startswith("2 "):
@@ -187,6 +204,7 @@ def fetch_celestrak_one(norad):
         return None
     except Exception as e:
         print(f"    Celestrak (OMM/JSON) fallback for {norad} failed: {e}")
+        note_refusal(e)
         return None
     print(f"    Celestrak (OMM/JSON): got {norad}, converted to a TLE (epoch "
           f"{record.get('EPOCH')})")
@@ -326,59 +344,79 @@ def save_active_cache(cache_path, text, mtime):
         pass
 
 
-def fetch_celestrak_active(cache_path=None, now_s=None):
-    """Celestrak's whole 'active' list as text, or '' on failure.
+def note_refusal(exc):
+    """Tell the shared folder when Celestrak refused (HTTP 301/403/404/429), so lorascan holds back too."""
+    code = getattr(exc, "code", None)
+    if code in shared_elements.STOP_CODES:
+        shared_elements.note_refusal(code, "groundtrack")
 
-    The list is kept in cache_path and reused for ACTIVE_CACHE_MAX_AGE_H hours, because Celestrak
-    limits how often it will serve the same list. If a fresh download fails, an older copy is used
-    (name matching still refuses TLEs older than 14 days)."""
+
+def shared_record(norad, max_age_h=None):
+    """The OMM record of one object from the shared Celestrak list when that list is young enough (never downloads), else None."""
+    raw = shared_elements.read_file(ACTIVE_CACHE_MAX_AGE_H if max_age_h is None else max_age_h)
+    if not raw:
+        return None
+    try:
+        return next((r for r in json.loads(raw) if int(r.get("NORAD_CAT_ID", -1)) == norad), None)
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+TEMP_WARN_DAYS = 1.5          # a SatNOGS temporary set is an estimate; older than this it is flagged
+
+
+_official_blocks = []
+
+
+def official_for(name, norad):
+    """(tle0, tle1, tle2, how) from the shared Celestrak list for a satellite that SatNOGS knows only by a temporary ID, or None.
+    Reads the shared file only when it is young enough; it never causes a download."""
+    if not _official_blocks:
+        raw = shared_elements.read_file(ACTIVE_CACHE_MAX_AGE_H)
+        try:
+            text = omm_json_to_tle_text(raw.decode("utf-8", errors="replace"))[0] if raw else ""
+        except ValueError:
+            text = ""
+        _official_blocks.append(parse_tle_blocks(text))
+    found, _ = match_by_name([(name, norad)], _official_blocks[0], datetime.now(timezone.utc))
+    return found.get(name)
+
+
+def _download_active(url):
+    with _open(url, 60) as resp:
+        return _read_all(resp, 90).encode("utf-8")
+
+
+def fetch_celestrak_active(cache_path=None, now_s=None):
+    """Celestrak's whole 'active' list as TLE text, or '' on failure.
+
+    The list is the one shared with lorascan (shared_elements.py, folder ~/satelements): when the shared file is younger than
+    ACTIVE_CACHE_MAX_AGE_H hours, or Celestrak was asked a short while ago, or a refusal is holding, it is read and nothing is
+    downloaded; otherwise it is downloaded once and left there for both programs.  cache_path keeps the last text list as a
+    fallback when nothing can be read or downloaded (name matching still refuses TLEs older than 14 days)."""
     now_s = time.time() if now_s is None else now_s
     cached = ""
-    age_h = None
     if cache_path and os.path.exists(cache_path):
         try:
             cached = open(cache_path, errors="replace").read()
-            age_h = (now_s - os.path.getmtime(cache_path)) / 3600.0
         except OSError:
             cached = ""
-    if cached and age_h is not None and 0 <= age_h < ACTIVE_CACHE_MAX_AGE_H:
-        print(f"  Using the Celestrak active list saved {age_h:.1f} h ago (not downloading again).")
-        return cached
-    backoff_path = cache_path + ".backoff" if cache_path else None
-    if backoff_path and os.path.exists(backoff_path):
-        try:
-            since_h = (now_s - os.path.getmtime(backoff_path)) / 3600.0
-            wait_h = FORBIDDEN_BACKOFF_H if "403" in open(backoff_path, errors="replace").read() else FAILURE_BACKOFF_H
-        except OSError:
-            since_h, wait_h = FAILURE_BACKOFF_H, FAILURE_BACKOFF_H
-        if 0 <= since_h < wait_h:
-            print(f"  Celestrak failed {since_h:.1f} h ago - not asking again for another "
-                  f"{wait_h - since_h:.1f} h (it limits repeated requests). "
-                  f"Use --extra-tle FILE with a list you saved, or wait.")
-            return cached
-    print(f"  Fetching Celestrak's active list for a name search ({CELESTRAK_ACTIVE_URL}) ...")
+    print(f"  Celestrak's active list: {shared_elements.describe(now=now_s)}.")
     try:
-        with _open(CELESTRAK_ACTIVE_URL, 60) as resp:
-            text, bad = omm_json_to_tle_text(_read_all(resp, 90))
+        r = shared_elements.get_active(CELESTRAK_ACTIVE_URL, _download_active, "groundtrack", ACTIVE_CACHE_MAX_AGE_H, now=now_s)
+        text, bad = omm_json_to_tle_text(r["data"].decode("utf-8", errors="replace"))
         if not text:
             raise ValueError("no usable records in the response")
-        print(f"    {text.count(chr(10)) // 3} satellite(s) read" + (f", {bad} skipped" if bad else ""))
+    except shared_elements.Held as e:
+        print(f"  Celestrak list not available: {e}. Use --extra-tle FILE with a list you saved, or wait.")
+        return cached
     except Exception as e:
         print(f"    failed: {e}")
-        if backoff_path:
-            try:
-                open(backoff_path, "w").write(f"{e}\n")
-            except OSError:
-                pass
         if cached:
-            print(f"    using the copy saved {age_h:.1f} h ago instead.")
+            print("    using the copy saved earlier instead.")
         return cached
-    if backoff_path and os.path.exists(backoff_path):
-        try:
-            os.unlink(backoff_path)
-        except OSError:
-            pass
-    if cache_path and text.strip():
+    print(f"  Using the {r['msg']}: {text.count(chr(10)) // 3} satellite(s) read" + (f", {bad} skipped" if bad else "") + ".")
+    if cache_path:
         try:
             with open(cache_path, "w") as f:
                 f.write(text)
@@ -471,6 +509,18 @@ def main():
                 print(f"  {name}: SatNOGS ID {norad} is NORAD {real} in the TLE - "
                       f"relabelling so {norad} matches")
                 tle1, tle2 = relabel_tle(tle1, tle2, norad)
+            elif isinstance(norad, int) and norad >= TEMP_ID_MIN:
+                # a SatNOGS temporary set is an estimate: an official set (the shared Celestrak list, read only if it is young
+                # enough, never downloaded for this) replaces it; otherwise it is labelled TEMPORARY with its age
+                official = official_for(name, norad)
+                if official:
+                    tle0, tle1, tle2, how = official
+                    print(f"  {name}: official set replaces the SatNOGS temporary one ({how})")
+                else:
+                    age = epoch_age_days(tle1, datetime.now(timezone.utc))
+                    print(f"  {name}: TEMPORARY SatNOGS set (id {norad}), epoch "
+                          + ("unreadable" if age is None else f"{age:.1f} days old")
+                          + (" - WARNING: old for an estimate, expect pointing and Doppler errors" if age is None or age > TEMP_WARN_DAYS else ""))
             lines_out.extend((tle0, tle1, tle2))
             found_via_satnogs.append(name)
             continue
@@ -498,6 +548,7 @@ def main():
                 text = open(os.path.expanduser(args.extra_tle), errors="replace").read()
             except OSError as e:
                 sys.exit(f"can't read --extra-tle {args.extra_tle}: {e}")
+            raw_extra = text
             if text.lstrip().startswith("["):          # Celestrak's JSON (OMM) form - convert it
                 try:
                     text, bad = omm_json_to_tle_text(text)
@@ -508,6 +559,10 @@ def main():
             save_active_cache(os.path.join(os.path.dirname(os.path.abspath(tle_path)) or ".",
                                            ".celestrak_active_omm.cache"), text,
                               os.path.getmtime(os.path.expanduser(args.extra_tle)))
+            if raw_extra.lstrip().startswith("["):     # a JSON list also goes to the folder shared with lorascan
+                if shared_elements.put_file(raw_extra.encode("utf-8"), "a list saved by hand",
+                                            os.path.getmtime(os.path.expanduser(args.extra_tle))):
+                    print("  Also placed in the shared Celestrak folder, so lorascan uses it too.")
         else:
             text = fetch_celestrak_active(os.path.join(
                 os.path.dirname(os.path.abspath(tle_path)) or ".", ".celestrak_active_omm.cache"))

@@ -604,6 +604,7 @@ expect("name search: names compare without case, punctuation or a bracketed note
 
 import tempfile as _tf, time as _t
 import update_tle as _ut
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()   # the folder shared with lorascan: tests use their own
 _cd = _tf.mkdtemp(); _cp = os.path.join(_cd, "c.cache"); _calls = []
 class _Resp:
     def __init__(s, t): s.t = t
@@ -629,6 +630,7 @@ expect("active list: a failed download falls back to the older copy",
 expect("active list: it asks for JSON, because TLE-format lists omit objects numbered 100000 and up", "FORMAT=json" in _calls[0], True)
 _pb = _ut.parse_tle_blocks(_a)
 expect("active list: a 100000+ object is read and keeps its real number", (len(_pb), _ut.catalog_number(_pb[0][1])), (1, 100469))
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
 expect("active list: failure with no copy gives an empty string",
        _ut.fetch_celestrak_active(os.path.join(_cd, "none")), "")
 _t3, _b3 = _ut.omm_json_to_tle_text(json.dumps([_OMM, {"bad": 1}]))
@@ -678,9 +680,13 @@ except TimeoutError:
 expect("downloads: a server that keeps trickling data is cut off after the total time limit", _cut, True)
 expect("downloads: a normal response is read in full", _ut._read_all(_Resp("abc" * 50000), 5), "abc" * 50000)
 
-# --- update_tle: after a failed Celestrak download, don't ask again for a while ---
+# --- update_tle: after a failed Celestrak download, nobody (groundtrack or lorascan) asks again for a while ---
+import urllib.error as _ue
+def _http(code):
+    return lambda url, to: (_bc.append(url), (_ for _ in ()).throw(_ue.HTTPError(url, code, "x", {}, None)))[1]
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
 _bd = _tf.mkdtemp(); _bp = os.path.join(_bd, "c.cache"); _bc = []
-_ut._open = lambda url, to: (_bc.append(url), (_ for _ in ()).throw(OSError("timed out")))[1]
+_ut._open = _http(500)
 _ut.fetch_celestrak_active(_bp)
 _ut.fetch_celestrak_active(_bp)
 expect("celestrak backoff: a second run right after a failure does not ask again", len(_bc), 1)
@@ -688,20 +694,46 @@ _ut.fetch_celestrak_active(_bp, now_s=time.time() + 7 * 3600)
 expect("celestrak backoff: it asks again once the pause is over", len(_bc), 2)
 _ut._open = lambda url, to: (_bc.append(url), _Resp(json.dumps([_OMM])))[1]
 _ut.fetch_celestrak_active(_bp, now_s=time.time() + 14 * 3600)
-expect("celestrak backoff: a success clears the pause", os.path.exists(_bp + ".backoff"), False)
+expect("celestrak backoff: a success clears the pause", _ut.shared_elements.info()["last_error"] is not None and _ut.shared_elements.blocked_until(), 0)
 _ut._open = _real_open
 
-_fd = _tf.mkdtemp(); _fp = os.path.join(_fd, "c.cache"); _fc = []
-_ut._open = lambda url, to: (_fc.append(url), (_ for _ in ()).throw(OSError("HTTP Error 403: Forbidden")))[1]
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+_fd = _tf.mkdtemp(); _fp = os.path.join(_fd, "c.cache"); _bc = []
+_ut._open = _http(403)
 _ut.fetch_celestrak_active(_fp)
 expect("celestrak backoff: after a 403 it waits a full day, not 6 hours",
-       (_ut.fetch_celestrak_active(_fp, now_s=time.time() + 7 * 3600), len(_fc)), ("", 1))
+       (_ut.fetch_celestrak_active(_fp, now_s=time.time() + 7 * 3600), len(_bc)), ("", 1))
+_ut._open = lambda url, to: (_bc.append(url), _Resp(json.dumps([_OMM])))[1]
 _ut.fetch_celestrak_active(_fp, now_s=time.time() + 25 * 3600)
-expect("celestrak backoff: ...and asks again after 24 h", len(_fc), 2)
-_ut.save_active_cache(_fp, "0 X\n1 a\n2 b\n", time.time() - 3600)
-_n_before = len(_fc)
-expect("supplied list: saved as the cache, dated as the file; a plain run reuses it and clears the pause",
-       (_ut.fetch_celestrak_active(_fp), len(_fc) - _n_before, os.path.exists(_fp + ".backoff")), ("0 X\n1 a\n2 b\n", 0, False))
+expect("celestrak backoff: ...and asks again after 24 h", len(_bc), 2)
+_ut._open = _real_open
+
+# --- the folder shared with lorascan: its refusal holds this program back; a list supplied by hand is shared ---
+import shared_elements as _se
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp(); _bc = []
+_se.note_refusal(403, "lorascan")
+_ut._open = lambda url, to: (_bc.append(url), _Resp(json.dumps([_OMM])))[1]
+_ut.fetch_celestrak_active(os.path.join(_tf.mkdtemp(), "c.cache"))
+expect("shared folder: lorascan's 403 stops groundtrack's list download", len(_bc), 0)
+expect("shared folder: ...and its single-satellite requests", (_ut.fetch_celestrak_one(100469), len(_bc)), (None, 0))
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+_FRESH = dict(_OMM, EPOCH=time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 3600)))
+_se.get_active(_ut.CELESTRAK_ACTIVE_URL, lambda u: json.dumps([_FRESH]).encode(), "lorascan", 2.09)
+_ut._open = lambda url, to: (_bc.append(url), _Resp(""))[1]
+_one = _ut.fetch_celestrak_one(100469)
+expect("shared folder: a satellite is read from lorascan's download, no request", (_one is not None, len(_bc)), (True, 0))
+_ut._official_blocks.clear()
+_off = _ut.official_for("BY70-4", 98500)
+expect("temporary id: the official set found by name replaces it", (_off or ("",))[0], "BY70-4")
+_ut._official_blocks.clear()
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+expect("temporary id: nothing official yet, so None (and no download)", (_ut.official_for("BY70-4", 98500), len(_bc)), (None, 0))
+_ut._official_blocks.clear()
+_xd = _tf.mkdtemp(); _xp = os.path.join(_xd, "extra.json"); open(_xp, "w").write(json.dumps([_OMM]))
+_se.put_file(open(_xp, "rb").read(), "a list saved by hand", os.path.getmtime(_xp))
+_ut._open = lambda url, to: (_bc.append(url), _Resp(""))[1]
+expect("supplied list: a list in the shared folder is reused by a plain run, no request",
+       (_ut.parse_tle_blocks(_ut.fetch_celestrak_active(os.path.join(_tf.mkdtemp(), "c.cache")))[0][0], len(_bc)), ("BY70-4", 0))
 _ut._open = _real_open
 
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
