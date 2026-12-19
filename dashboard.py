@@ -84,7 +84,7 @@ function render(){
   const probs=s.problems.length?`<div class="probs">${s.problems.map(p=>"<div>! "+esc(p)+"</div>").join("")}</div>`:`<div class="probs clear">All clear</div>`;
   const up=s.upcoming.filter(p=>p.los_ts>t).slice(0,12).map(p=>`<tr><td>${esc(p.local)}</td><td>${esc(p.name)}</td><td>${p.max_el??"?"}&deg;</td><td>${esc(p.direction)}</td><td>${esc(p.track)}</td><td>${t>=p.aos_ts?"now":"in "+human(p.aos_ts-t)}</td></tr>`).join("");
   const rec=s.recent.slice().reverse().map(e=>`<tr><td>${esc(e.local)}</td><td>${esc(e.satellite)}</td><td class="${e.level}">${esc(e.mark)}</td><td class="mut">${esc(e.extra)}</td></tr>`).join("");
-  const tle=s.tle?`TLE age: newest ${s.tle.newest.toFixed(1)} d, oldest ${s.tle.oldest.toFixed(1)} d`:"";
+  const tle=s.tle?`TLE age: newest ${s.tle.newest.toFixed(1)} d, oldest ${s.tle.oldest.toFixed(1)} d`+(s.tle.shared?` &middot; Celestrak list: ${esc(s.tle.shared)}`:""):"";
   const disk=s.disks.map(d=>`IQ disk: ${d.free_gb.toFixed(0)} GB free`).join(" &middot; ");
   return `<div class="card"><h2>${title} ${run}</h2>${next}${probs}
    <h3>Upcoming</h3><div class="scroll">${up?`<table><tr><th>Local</th><th>Satellite</th><th>Max el</th><th>Dir</th><th>Track</th><th>Starts</th></tr>${up}</table>`:'<div class="mut">nothing queued</div>'}</div>

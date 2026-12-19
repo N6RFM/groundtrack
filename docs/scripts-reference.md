@@ -925,7 +925,7 @@ converted, because Celestrak's plain TLE list leaves out every object numbered 1
   is older than 1.5 days; as soon as the shared Celestrak list holds the object by name, the official set replaces it. The shared
   list is only read for this, never downloaded for it.
 
-`python3 -c "import shared_elements as s; print(s.describe())"` shows the file's age and who fetched it. `shared_elements.py` is
+`python3 -c "import shared_elements as s; print(s.describe())"` shows the file's age and who fetched it. The same line is in `doctor.py`, `status.py` and the dashboard. `shared_elements.py` is
 the same standard-library file as in lorascan; neither program imports the other.
 
 ### SatNOGS temporary IDs (98xxx): relabelling

@@ -216,10 +216,15 @@ def quick_status():
     tle_path = cfg.get("tle_file", "")
     if os.path.exists(tle_path):
         age_hours = (time.time() - os.path.getmtime(tle_path)) / 3600
-        tle_str = f"{age_hours:.1f}h old" + ("  ** REFRESH ME **" if age_hours > 48 else "")
+        tle_str = f"{age_hours:.1f}h old" + ("  ** REFRESH ME **" if age_hours > 24 else "")
     else:
         tle_str = "MISSING"
     print(f"TLE:      {tle_str}")
+    try:
+        import shared_elements
+        print(f"Celestrak list: {shared_elements.describe()}  (shared with lorascan)")
+    except Exception:
+        pass
 
     # optional hand-maintained file for a satellite not yet in Celestrak/
     # SatNOGS - update_tle.py never touches this one, so its age isn't a

@@ -121,7 +121,10 @@ def info(d=None, now=None):
 
 def describe(d=None, now=None):
     """One line saying how old the shared file is and who fetched it, e.g. 'fetched 3.2 h ago by lorascan'."""
-    i = info(d, now)
+    try:
+        i = info(d, now)
+    except OSError:
+        return "shared folder not available"
     if not i["exists"]:
         return "no shared CelesTrak file yet"
     s = "fetched %s ago" % _age(i["age_s"]) + (" by %s" % i["by"] if i["by"] else "")

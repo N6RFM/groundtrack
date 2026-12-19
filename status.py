@@ -33,6 +33,7 @@ from datetime import datetime, timedelta, timezone
 import yaml
 
 import passcheck
+import shared_elements
 from passinfo import track_text
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -310,6 +311,10 @@ def collect(name, label, folder, hours, now):
     ages = [(now - epochs[s["norad"]]).total_seconds() / 86400 for s in sats if s.get("norad") in epochs]
     if ages:
         d["tle"] = {"newest": min(ages), "oldest": max(ages), "count": len(ages)}
+        try:
+            d["tle"]["shared"] = shared_elements.describe()      # how old the Celestrak list shared with lorascan is, and who fetched it
+        except OSError:
+            pass
         if max(ages) > passcheck.STALE_TLE_DAYS:
             n = sum(1 for a in ages if a > passcheck.STALE_TLE_DAYS)
             problems.append(f"{n} satellite(s) have a TLE older than {passcheck.STALE_TLE_DAYS} days - run: python3 update_tle.py")
@@ -365,6 +370,8 @@ def station_report(name, label, folder, hours, now):
         print(f"  last {hours:g} h      : no passes logged")
     if d["tle"]:
         print(f"  TLE age       : newest {d['tle']['newest']:.1f} d, oldest {d['tle']['oldest']:.1f} d (of {d['tle']['count']} satellites)")
+        if d["tle"].get("shared"):
+            print(f"  Celestrak list: {d['tle']['shared']}")
     for k in d["disks"]:
         print(f"  IQ disk       : {k['free_gb']:.0f} GB free in {k['dir']}")
     if d["problems"]:
