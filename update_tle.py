@@ -345,9 +345,10 @@ def save_active_cache(cache_path, text, mtime):
 
 
 def note_refusal(exc):
-    """Tell the shared folder when Celestrak refused (HTTP 301/403/404/429), so lorascan holds back too."""
+    """Tell the shared folder when Celestrak is limiting this address (HTTP 403 or 429), so lorascan holds back too.
+    A 404 for one satellite only means Celestrak does not have that object: it blocks nobody."""
     code = getattr(exc, "code", None)
-    if code in shared_elements.STOP_CODES:
+    if code in (403, 429):
         shared_elements.note_refusal(code, "groundtrack")
 
 
