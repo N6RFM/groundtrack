@@ -361,6 +361,12 @@ For a regular refresh add one line next to lorascan's own (`crontab -e`; lorasca
 47 */6 * * * cd $HOME/groundtrack && python3 update_tle.py >> $HOME/groundtrack/update_tle.cron.log 2>&1
 ```
 
+**Reading the elements in Gpredict.** `tle/amateur.txt` is ordinary three-line TLE text. In Gpredict use **Edit, Update TLE data from local files** and
+choose the `tle` folder; it holds only the satellites groundtrack tracks. For others, lorascan's `tools/export_tle.py` writes a TLE file from the same shared
+list (the 2026-257 and 2025-155 launches by default; `--launch` and `--norad` add more) into `~/satelements/gpredict.tle`, with its own cron line:
+[Keeping elements fresh](https://github.com/N6RFM/lorascan/blob/main/docs/elements.md#a-tle-file-for-gpredict). A catalogue number above 99999 does not fit a TLE and is
+written in Alpha-5 form (101394 becomes `A1394`), which a Gpredict without Alpha-5 support reads as 0.
+
 ## Sharing a radio with a lorascan scanner
 
 If the same Airspy also runs an [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner between passes, only one of them

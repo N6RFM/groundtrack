@@ -23,7 +23,7 @@ analysis; nothing else in the toolkit requires one.
 
 **Works beside lorascan.** On a computer that also runs the [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner, the two programs
 share the radio between passes ([how](docs/stations.md#sharing-a-radio-with-a-lorascan-scanner)) and one Celestrak download of orbital
-elements ([how](docs/stations.md#sharing-orbital-elements-with-lorascan)), so Celestrak is asked once, not twice.
+elements ([how](docs/stations.md#sharing-orbital-elements-with-lorascan)), so Celestrak is asked once, not twice. The same list can be read in Gpredict ([how](docs/stations.md#sharing-orbital-elements-with-lorascan)).
 
 **What it assumes you already have:** GNU Radio 3.10+ with an SDR
 supported by `gr-osmosdr` (developed against an Airspy), `gr-satellites`
