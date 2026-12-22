@@ -155,6 +155,11 @@ When the shared Celestrak list (`~/satelements/`, read only, never downloaded fo
 than SatNOGS's set, that set is used instead, so groundtrack and lorascan, which keeps the newest epoch per object, work from the same elements.
 The run prints which satellites that applied to; an equal epoch (within 2 minutes) or an older one leaves SatNOGS's set alone, and a shared
 file older than 72 hours is not looked at. `python3 check_alignment.py` checks that the two programs still share elements the same way.
+**How rarely Celestrak is asked.** Celestrak blocks addresses that ask too often, so a run keeps its own requests to a minimum. The Active list comes through
+the shared folder (at most one download per 2 h 5 min between groundtrack and lorascan). A satellite SatNOGS lacks is looked up in that shared list first;
+when a list younger than 24 hours does not hold it, Celestrak has no active set for it and **nothing is asked**. Otherwise one request per satellite at most
+every 12 hours (remembered in `tle/.celestrak_single.json`, written before the request so a hang still counts), at most two per run, one request each, and a
+**disabled** satellite is never asked for.
 Every request identifies itself with `User-Agent: groundtrack/0.1
 (+https://github.com/N6RFM/groundtrack)` (the `USER_AGENT` constant in the
 script) - SatNOGS blocks Python's default urllib agent.

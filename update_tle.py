@@ -159,14 +159,59 @@ def fetch_satnogs():
     return by_norad
 
 
+SHARED_AUTHORITATIVE_H = 24    # a shared Celestrak list younger than this that lacks an object: Celestrak holds no active set for it
+SINGLE_RETRY_H = 12            # one request per satellite at most this often, whatever came of the last one (success, 404, timeout)
+MAX_SINGLE_PER_RUN = 2         # and at most this many single-satellite requests in one run
+_single = {"path": None, "done": 0}
+
+
+def _single_read(path):
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _single_allowed(norad, now=None):
+    """(ok, why not): may this program ask Celestrak for this one satellite now?  Celestrak blocks addresses that ask too often."""
+    now = time.time() if now is None else now
+    if _single["done"] >= MAX_SINGLE_PER_RUN:
+        return False, f"already asked Celestrak for {MAX_SINGLE_PER_RUN} satellites in this run - not asking for more"
+    if _single["path"]:
+        last = _single_read(_single["path"]).get(str(norad))
+        if isinstance(last, (int, float)) and 0 <= now - last < SINGLE_RETRY_H * 3600:
+            return False, f"Celestrak was asked for it {(now - last) / 3600:.1f} h ago - not again before {SINGLE_RETRY_H} h have passed"
+    return True, ""
+
+
+def _single_mark(norad, now=None):
+    """Record the attempt BEFORE making it, so a hang or Ctrl-C still counts."""
+    now = time.time() if now is None else now
+    _single["done"] += 1
+    path = _single["path"]
+    if not path:
+        return
+    d = {k: v for k, v in _single_read(path).items() if isinstance(v, (int, float)) and now - v < 7 * 86400}
+    d[str(norad)] = now
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def fetch_celestrak_one(norad):
     """Fallback for a single satellite SatNOGS didn't have. Returns
-    (tle0, tle1, tle2) or None. Tries a plain TLE first (catalog numbers below
-    100000), then Celestrak's OMM/JSON, converted to a TLE - the only form it has for
-    an object numbered 100000 or higher.
+    (tle0, tle1, tle2) or None. Asks for a plain TLE (catalog numbers below
+    100000) or, for an object numbered 100000 or higher, Celestrak's OMM/JSON converted to a TLE - one request either way.
 
     The folder shared with lorascan is looked at first (a fresh Celestrak active list holds the object, so no request is made),
-    and nothing is asked while a refusal recorded there is holding."""
+    and nothing is asked while a refusal recorded there is holding.  A fresh shared list that lacks the object means Celestrak has no
+    active set for it, so nothing is asked then either; otherwise at most one request per satellite every 12 hours and two per run."""
     rec = shared_record(norad)
     if rec:
         try:
@@ -178,6 +223,15 @@ def fetch_celestrak_one(norad):
     if until:
         print(f"    Celestrak refused a request recently - not asking again before {time.strftime('%H:%M', time.localtime(until))}")
         return None
+    idx = shared_index(SHARED_AUTHORITATIVE_H)
+    if idx and norad not in idx:
+        print(f"    not in the shared Celestrak list ({shared_elements.describe()}): Celestrak holds no active set for it, so nothing is asked")
+        return None
+    ok, why = _single_allowed(norad)
+    if not ok:
+        print(f"    {why}")
+        return None
+    _single_mark(norad)
     if norad < 100000:
         url = CELESTRAK_CATNR_URL.format(catnr=norad)
         try:
@@ -192,6 +246,7 @@ def fetch_celestrak_one(norad):
             return lines[0], lines[1], lines[2]
         if data:
             print(f"    Celestrak fallback for {norad}: no usable TLE in response")
+        return None      # a number below 100000 has the plain form; asking again in JSON would only double the requests
 
     url = CELESTRAK_CATNR_JSON_URL.format(catnr=norad)
     try:
@@ -531,6 +586,8 @@ def main():
                   + (" (via tle_file and/or custom_tle_file)." if custom_tle_path else "."))
         sys.exit(1 if missing else 0)
 
+    _single["path"] = os.path.join(os.path.dirname(os.path.abspath(tle_path)) or ".", ".celestrak_single.json")
+    _single["done"] = 0
     satnogs_data = fetch_satnogs()
 
     shared_idx = shared_index()
@@ -580,6 +637,10 @@ def main():
             # Celestrak never lists SatNOGS temporary IDs, so asking would only waste requests
             # (it limits them per day). The name search below handles these.
             print(f"  {name} (norad {norad}) not in SatNOGS - temporary ID, left to the name search")
+            still_missing.append(name)
+            continue
+        if not sat.get("enabled", True):
+            print(f"  {name} (norad {norad}) not in SatNOGS - disabled, so Celestrak is not asked")
             still_missing.append(name)
             continue
         print(f"  {name} (norad {norad}) not in SatNOGS - trying Celestrak fallback ...")
@@ -683,7 +744,11 @@ def main():
         custom_norads = read_norads(custom_tle_path) if custom_tle_path else set()
         by_name = {s.get("name"): s.get("norad") for s in satellites}
         covered = [name for name in still_missing if by_name.get(name) in custom_norads]
-        truly_missing = [name for name in still_missing if name not in covered]
+        disabled_names = {s.get("name") for s in satellites if not s.get("enabled", True)}
+        off = [name for name in still_missing if name in disabled_names and name not in covered]
+        if off:
+            print(f"\n{len(off)} disabled satellite(s) have no TLE yet (not needed until enabled): {', '.join(off)}")
+        truly_missing = [name for name in still_missing if name not in covered and name not in disabled_names]
         if covered:
             print(f"\n{len(covered)} satellite(s) not in SatNOGS or Celestrak, but "
                   f"covered by custom_tle_file: {', '.join(covered)}")

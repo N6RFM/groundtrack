@@ -799,5 +799,70 @@ expect("end to end: the summary says what happened", ("1 from the shared Celestr
 if "1 from the shared Celestrak list" not in _out:
     print(_out)
 
+# --- update_tle: Celestrak is asked about a single satellite rarely, and never when the shared list already answers ---
+def _single_reset(path=None):
+    _ut._single["path"] = path; _ut._single["done"] = 0
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp(); _bc = []
+_ut._open = lambda url, to: (_bc.append(url), _Resp(""))[1]
+_se.put_file(json.dumps([_omm_at(25544, 1, "ISS")]).encode(), "lorascan", time.time())
+_single_reset()
+expect("single requests: a fresh shared list that lacks the object means nothing is asked",
+       (_ut.fetch_celestrak_one(54361), len(_bc), _ut._single["done"]), (None, 0, 0))
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp(); _bc.clear()
+_sp = os.path.join(_tf.mkdtemp(), ".celestrak_single.json"); _single_reset(_sp)
+_ut.fetch_celestrak_one(54361); _n1 = len(_bc)
+expect("single requests: with no shared list one satellite costs one request", (_n1, _ut._single["done"]), (1, 1))
+_ut.fetch_celestrak_one(54361)
+expect("single requests: the same satellite is not asked again in this run", (len(_bc) == _n1, _ut._single["done"]), (True, 1))
+_single_reset(_sp); _ut.fetch_celestrak_one(54361)
+expect("single requests: ...nor by the next run (12 h memory in a file)", len(_bc), _n1)
+expect("single requests: ...but after 13 h it may be", _ut._single_allowed(54361, now=time.time() + 13 * 3600)[0], True)
+_single_reset(_sp); _ut.fetch_celestrak_one(54362); _ut.fetch_celestrak_one(54363); _n3 = len(_bc)
+_ut.fetch_celestrak_one(54364)
+expect("single requests: at most two satellites per run", (len(_bc) == _n3, _ut._single["done"]), (True, 2))
+_single_reset(_sp); _ut._open = _boom
+_ut.fetch_celestrak_one(54365)
+expect("single requests: an attempt that fails or hangs still counts (recorded before the request)",
+       "54365" in json.load(open(_sp)), True)
+_ut._open = _real_open
+
+# end to end: a disabled satellite that nobody has costs no request and does not fail the run
+_e3 = tempfile.mkdtemp(); os.makedirs(os.path.join(_e3, "tle"))
+open(os.path.join(_e3, "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/amateur.txt\nsatellites:\n"
+    "  - {name: ISS, norad: 25544, freq_hz: 145800000}\n"
+    "  - {name: 2026-106E, norad: 69101, freq_hz: 401500000, enabled: false}\n"
+    "  - {name: Brand New, norad: 69102, freq_hz: 401500000}\n")
+for _f in os.listdir(os.path.dirname(os.path.abspath(__file__)) or "."):
+    if _f.endswith(".py") and not _f.startswith("test"):
+        shutil.copy(_f, _e3)
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+_drv3 = os.path.join(_e3, "drive3.py")
+open(_drv3, "w").write("""import sys
+from datetime import datetime, timedelta, timezone
+import update_tle as u
+now = datetime.now(timezone.utc)
+calls = []
+def fake_open(url, to):
+    calls.append(url); raise OSError("no network in this test")
+u._open = fake_open
+rec = dict(%r, NORAD_CAT_ID=25544, OBJECT_NAME="0 ISS", EPOCH=(now - timedelta(hours=3)).replace(tzinfo=None).isoformat())
+u.fetch_satnogs = lambda: {25544: u.omm_to_tle(rec)}
+sys.argv = ["update_tle.py"]
+try:
+    u.main()
+finally:
+    print("CELESTRAK REQUESTS: %%d" %% len(calls))
+""" % (_OMM,))
+_pr3 = subprocess.run([sys.executable, _drv3], cwd=_e3, capture_output=True, text=True, env=dict(os.environ))
+_o3 = _pr3.stdout + _pr3.stderr
+expect("end to end: a disabled satellite is not asked for, and the run still ends", ("2026-106E (norad 69101) not in SatNOGS - disabled" in _o3), True)
+expect("end to end: an enabled one nobody has: one attempt at most (no network here, so it fails), nothing for the disabled one",
+       ("CELESTRAK REQUESTS: 1\n" in _pr3.stdout + "\n"), True)
+expect("end to end: ...and only the enabled missing one is reported as missing (exit 1 for it, as before)",
+       (_pr3.returncode, "Brand New" in _o3.split("WARNING:")[-1], "2026-106E" in _o3.split("WARNING:")[-1]), (1, True, False))
+if not _pr3.returncode == 1:
+    print(_o3)
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)
