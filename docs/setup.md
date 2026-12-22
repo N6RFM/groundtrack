@@ -129,7 +129,7 @@
    individual Celestrak lookup for just that satellite. Nothing to add
    manually - every satellite in `satellites.yaml` is covered by both
    sources on every run, with no flag to remember for a new one.
-   Refresh this daily (cron), and re-run `plan_passes.py` after each
+   Refresh it from cron (a line every 6 hours; see [Stations](stations.md), `crontab -e`) rather than by hand, and re-run `plan_passes.py` after each
    refresh - stale TLEs drift AOS/LOS times and Doppler accuracy.
 
 7. **If you have a rotor, tune it** (optional, but worth doing once):

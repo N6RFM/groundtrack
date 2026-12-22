@@ -365,6 +365,10 @@ For a regular refresh add one line next to lorascan's own (`crontab -e`; lorasca
 47 */6 * * * cd $HOME/groundtrack && python3 update_tle.py >> $HOME/groundtrack/update_tle.cron.log 2>&1
 ```
 
+Use the folder groundtrack is really in (for example `$HOME/Desktop/groundtrack`). Only lorascan's `:17` line downloads the Celestrak list; this `:47`
+line reads the shared file and asks Celestrak for a single satellite only when the rules in the update_tle.py entry of the [Scripts reference](scripts-reference.md) allow it.
+Celestrak blocks addresses that ask too often, so do not run `update_tle.py` by hand to check on it: read `update_tle.cron.log` instead.
+
 **Reading the elements in Gpredict.** `tle/amateur.txt` is ordinary three-line TLE text. In Gpredict use **Edit, Update TLE data from local files** and
 choose the `tle` folder; it holds only the satellites groundtrack tracks. For others, lorascan's `tools/export_tle.py` writes a TLE file from the same shared
 list (the 2026-257 and 2025-155 launches by default; `--launch` and `--norad` add more) into `~/satelements/gpredict.tle`, with its own cron line:

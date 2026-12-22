@@ -58,7 +58,8 @@ it's testing the pipeline's wiring, not decoding a real signal.
 ## Daily workflow
 
 ```
-# 1. refresh TLEs (cron this; at most about once a day - see the note below)
+# 1. refresh TLEs - cron does this every 6 hours (see docs/stations.md, 'Sharing orbital elements with lorascan').
+#    Don't run it by hand: Celestrak blocks addresses that ask too often.
 python3 update_tle.py
 
 # 2. sanity-check everything before touching hardware/schedules
