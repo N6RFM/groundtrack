@@ -166,7 +166,8 @@ downloads at most every 12 hours, because Celestrak limits repeated requests (an
 list is one file in `~/satelements/`, shared with lorascan (`shared_elements.py`; the same copy is in both): whichever program
 runs first downloads it and the other reads it, a refusal (403) holds both back for 24 hours, and each run prints how old the
 file is and who fetched it. A SatNOGS *temporary* set (id 98xxx) is labelled TEMPORARY with its age, and is replaced by the
-official set as soon as the shared list has one. If
+official set as soon as the shared list has one, and any satellite whose set in the shared list is newer than SatNOGS's takes the newer one
+(lorascan does the same, so both use the same elements). If
 Celestrak can't be reached from this computer, a satellite that can't be refreshed keeps its previous TLE for up to 14 days.
 To refresh anyway, save Celestrak's list on another network or a VPN (once a day at most) and load it with the GUI's
 **Load TLE file...** button or `python3 update_tle.py --extra-tle FILE` (details in `scripts-reference.md`). After a refresh,

@@ -65,6 +65,7 @@ STATION_EXEMPT = {
     "status.py": "reads every station on this computer itself (like update_computer.py), changing nothing",
     "passinfo.py": "a library: formats pass details already read from a schedule.yaml it is handed",
     "passcheck.py": "a library: works on the satellite config and flowgraph it is handed",
+    "check_alignment.py": "compares this repo's shared-elements code with the lorascan folder, read-only; touches no station",
 }
 STATION_STATE = re.compile(r"satellites\.yaml|schedule\.yaml|flowgraphs/|"
                            r"run_passes\.lock|pass_log\.jsonl|CONFIG_PATH|SCHEDULE_PATH")
@@ -237,10 +238,22 @@ def check_config():
             check(f"{name}: has a network_socket_pdu block", False)
 
 
+def check_lorascan_alignment():
+    """When a lorascan folder is next to this one (default ~/lorascan, or $LORASCAN_DIR), check the two share elements the same way.
+    Silent when there is none, so a machine without lorascan is unaffected."""
+    lora = os.path.expanduser(os.environ.get("LORASCAN_DIR") or "~/lorascan")
+    if not os.path.isfile(os.path.join(lora, "shared_elements.py")):
+        return
+    import check_alignment
+    for ok, what, detail in check_alignment.compare(os.path.dirname(os.path.abspath(__file__)), lora):
+        check("lorascan: " + what, ok, detail)
+
+
 def main():
     check_python_syntax()
     check_station_wiring()
     check_config()
+    check_lorascan_alignment()
     n_fail = sum(1 for s, _, _ in results if s == FAIL)
     n_pass = sum(1 for s, _, _ in results if s == PASS)
     print(f"\n{n_pass} passed, {n_fail} failed.")

@@ -741,5 +741,63 @@ expect("supplied list: a list in the shared folder is reused by a plain run, no 
        (_ut.parse_tle_blocks(_ut.fetch_celestrak_active(os.path.join(_tf.mkdtemp(), "c.cache")))[0][0], len(_bc)), ("BY70-4", 0))
 _ut._open = _real_open
 
+# --- update_tle: the shared Celestrak list wins over SatNOGS only when its epoch is newer (lorascan's rule: newest epoch per object) ---
+def _omm_at(norad, hours_old, name="EOS-6 (OCEANSAT-3)"):
+    return dict(_OMM, NORAD_CAT_ID=norad, OBJECT_NAME=name,
+                EPOCH=(_now - _td(hours=hours_old)).replace(tzinfo=None).isoformat())
+_sn_old = _ut.omm_to_tle(_omm_at(54361, 30, "0 EOS-6"))         # what SatNOGS holds: 30 h old
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+expect("newer shared: no shared file gives an empty index (and nothing is downloaded)", (_ut.shared_index(), len(_bc)), ({}, 0))
+_se.put_file(json.dumps([_omm_at(54361, 2), _omm_at(25544, 1, "ISS")]).encode(), "lorascan", time.time())
+_ix = _ut.shared_index()
+expect("newer shared: the index is keyed by catalogue number", sorted(_ix), [25544, 54361])
+_r = _ut.newer_shared_set(54361, _sn_old[1], _now, _ix)
+expect("newer shared: a set 28 h newer replaces SatNOGS's", (_r is not None and _r[0], _r is not None and "28.0 h newer" in _r[3]), ("EOS-6 (OCEANSAT-3)", True))
+expect("newer shared: ...and it keeps the real catalogue number", _ut.catalog_number(_r[1]), 54361)
+_sn_new = _ut.omm_to_tle(_omm_at(54361, 1, "0 EOS-6"))
+expect("newer shared: SatNOGS's set is newer, so it stays", _ut.newer_shared_set(54361, _sn_new[1], _now, _ix), None)
+_sn_same = _ut.omm_to_tle(_omm_at(54361, 2, "0 EOS-6"))
+expect("newer shared: the same epoch (within 2 minutes) leaves SatNOGS's set", _ut.newer_shared_set(54361, _sn_same[1], _now, _ix), None)
+expect("newer shared: an object the shared list does not hold leaves SatNOGS's set", _ut.newer_shared_set(99999, _sn_old[1], _now, _ix), None)
+expect("newer shared: an unreadable SatNOGS epoch yields to the shared set", _ut.newer_shared_set(54361, "1 54361U " + " " * 60, _now, _ix) is not None, True)
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+_se.put_file(json.dumps([_omm_at(54361, 2)]).encode(), "lorascan", time.time() - 80 * 3600)
+expect("newer shared: a shared file older than 72 h is not used", _ut.shared_index(), {})
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+open(os.path.join(os.environ["SATELEMENTS_DIR"], "celestrak-active.json"), "w").write("not json")
+expect("newer shared: a damaged shared file is ignored, not a crash", _ut.shared_index(), {})
+
+# end to end: a whole update_tle run with a fake SatNOGS answer and a shared list
+import shutil, subprocess
+_e2e = tempfile.mkdtemp(); _etle = os.path.join(_e2e, "tle"); os.makedirs(_etle)
+open(os.path.join(_e2e, "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/amateur.txt\nsatellites:\n"
+    "  - {name: Oceansat 3, norad: 54361, freq_hz: 465987500}\n  - {name: ISS, norad: 25544, freq_hz: 145800000}\n")
+for _f in os.listdir(os.path.dirname(os.path.abspath(__file__)) or "."):
+    if _f.endswith(".py") and not _f.startswith("test"):
+        shutil.copy(_f, _e2e)
+os.environ["SATELEMENTS_DIR"] = _tf.mkdtemp()
+_se.put_file(json.dumps([_omm_at(54361, 2), _omm_at(25544, 40, "ISS (ZARYA)")]).encode(), "lorascan", time.time())
+_drv = os.path.join(_e2e, "drive.py")
+open(_drv, "w").write("""import sys, json
+from datetime import datetime, timedelta, timezone
+import update_tle as u
+now = datetime.now(timezone.utc)
+def om(n, h, name):
+    return dict(%r, NORAD_CAT_ID=n, OBJECT_NAME=name, EPOCH=(now - timedelta(hours=h)).replace(tzinfo=None).isoformat())
+u.fetch_satnogs = lambda: {54361: u.omm_to_tle(om(54361, 30, "0 EOS-6")), 25544: u.omm_to_tle(om(25544, 3, "0 ISS (ZARYA)"))}
+sys.argv = ["update_tle.py"]
+u.main()
+""" % (_OMM,))
+_pr = subprocess.run([sys.executable, _drv], cwd=_e2e, capture_output=True, text=True, env=dict(os.environ))
+_out = _pr.stdout + _pr.stderr
+_got = open(os.path.join(_etle, "amateur.txt")).read()
+expect("end to end: it ran", _pr.returncode, 0)
+expect("end to end: Oceansat 3 comes from the newer shared set", ("EOS-6 (OCEANSAT-3)" in _got, "0 EOS-6" in _got), (True, False))
+expect("end to end: the ISS keeps SatNOGS's newer set", ("0 ISS (ZARYA)" in _got, "ISS (ZARYA)\n" in _got.replace("0 ISS (ZARYA)", "")), (True, False))
+expect("end to end: the summary says what happened", ("1 from the shared Celestrak list" in _out, "1 via SatNOGS" in _out), (True, True))
+if "1 from the shared Celestrak list" not in _out:
+    print(_out)
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)

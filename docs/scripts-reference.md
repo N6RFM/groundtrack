@@ -151,6 +151,10 @@ python3 update_tle.py
 python3 update_tle.py --check-only    # report coverage/age, don't download
 python3 update_tle.py --extra-tle ~/Downloads/celestrak-active.json  # name search in a Celestrak list you downloaded
 ```
+When the shared Celestrak list (`~/satelements/`, read only, never downloaded for this) holds a satellite with a **newer epoch**
+than SatNOGS's set, that set is used instead, so groundtrack and lorascan, which keeps the newest epoch per object, work from the same elements.
+The run prints which satellites that applied to; an equal epoch (within 2 minutes) or an older one leaves SatNOGS's set alone, and a shared
+file older than 72 hours is not looked at. `python3 check_alignment.py` checks that the two programs still share elements the same way.
 Every request identifies itself with `User-Agent: groundtrack/0.1
 (+https://github.com/N6RFM/groundtrack)` (the `USER_AGENT` constant in the
 script) - SatNOGS blocks Python's default urllib agent.
@@ -682,6 +686,18 @@ rate - a real pass involves sustained tracking much more like a long
 test move than a short burst, so the slowest result is the more
 representative, trustworthy basis for the suggestion. This WILL
 physically move the antenna.
+
+## check_alignment.py
+
+Read-only. Compares this repository with a lorascan folder (default `~/lorascan`, or `--lorascan DIR`) to see that the two still share orbital
+elements the same way: `shared_elements.py` byte for byte, the same Celestrak list (Active, JSON), how long each reuses the shared file, that
+both download only through `shared_elements.get_active`, and that both keep the newest epoch per object. Run it after changing either
+repository; `ci_check.py` runs the same checks when it finds a lorascan folder (`~/lorascan`, or `$LORASCAN_DIR`) and says nothing when there is none:
+```
+python3 check_alignment.py
+python3 check_alignment.py --lorascan ~/src/lorascan
+```
+Exit code 0 when everything agrees, 1 when something differs (each line says what), 2 when no lorascan folder is found.
 
 ## ci_check.py
 

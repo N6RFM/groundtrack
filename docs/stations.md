@@ -355,6 +355,10 @@ a lock; `shared_elements.py` (the same file in both repositories) decides who do
 downloads it, the second reads it, and a refusal holds both back for 24 hours. Each station still downloads for itself. Details,
 the rules and a check command: [lorascan docs/elements.md](https://github.com/N6RFM/lorascan/blob/main/docs/elements.md#one-celestrak-download-for-every-program-on-the-computer).
 
+The two programs also follow the same rule for which set to use: the newest epoch. lorascan takes the newest per object across its sources; groundtrack
+takes SatNOGS's set for a satellite unless the shared list holds a newer one (it reads the shared file only, and never downloads for this). To check
+that the two stay aligned after a change to either, run `python3 check_alignment.py` (see [Scripts reference](scripts-reference.md#check_alignmentpy)).
+
 For a regular refresh add one line next to lorascan's own (`crontab -e`; lorascan's runs at :17 every 4 hours):
 
 ```

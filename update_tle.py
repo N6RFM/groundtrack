@@ -363,6 +363,44 @@ def shared_record(norad, max_age_h=None):
         return None
 
 
+SHARED_COMPARE_MAX_AGE_H = 72     # the epoch decides which set wins, not the file's age; a file older than this holds nothing newer anyway
+NEWER_BY_S = 120                  # the shared list replaces SatNOGS's set only when its epoch is at least this much newer
+
+
+def shared_index(max_age_h=SHARED_COMPARE_MAX_AGE_H):
+    """{norad: OMM record} of the shared Celestrak list, or {} when there is none or it is too old.  Reads the file only; never downloads."""
+    raw = shared_elements.read_file(max_age_h)
+    if not raw:
+        return {}
+    try:
+        return {int(r["NORAD_CAT_ID"]): r for r in json.loads(raw) if "NORAD_CAT_ID" in r}
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return {}
+
+
+def newer_shared_set(norad, satnogs_tle1, now, index):
+    """(tle0, tle1, tle2, how) from the shared Celestrak list when it holds this object with an epoch newer than SatNOGS's set, else None.
+
+    lorascan keeps the newest epoch per object across its sources; this gives groundtrack the same rule, so the two programs use the same
+    elements for a satellite.  Equal or older leaves SatNOGS's set in place."""
+    rec = index.get(norad)
+    if not rec:
+        return None
+    try:
+        tle0, tle1, tle2 = omm_to_tle(rec)
+    except (KeyError, ValueError, TypeError):
+        return None
+    a_sat, a_sh = epoch_age_days(satnogs_tle1, now), epoch_age_days(tle1, now)
+    if a_sh is None:
+        return None
+    if a_sat is None:
+        return tle0, tle1, tle2, "SatNOGS's epoch is unreadable; using the shared Celestrak list's set"
+    gap_s = (a_sat - a_sh) * 86400
+    if gap_s < NEWER_BY_S:
+        return None
+    return tle0, tle1, tle2, f"the shared Celestrak list has a newer set ({gap_s / 3600:.1f} h newer than SatNOGS's) - using it"
+
+
 TEMP_WARN_DAYS = 1.5          # a SatNOGS temporary set is an estimate; older than this it is flagged
 
 
@@ -495,8 +533,13 @@ def main():
 
     satnogs_data = fetch_satnogs()
 
+    shared_idx = shared_index()
+    print(f"Shared Celestrak list, compared with SatNOGS's epochs (read only, no download): "
+          + (f"{len(shared_idx)} object(s), {shared_elements.describe()}." if shared_idx else "none usable (missing or too old)."))
+
     lines_out = []
     found_via_satnogs, found_via_celestrak, still_missing = [], [], []
+    found_via_shared = []          # satellites whose SatNOGS set was replaced by a newer one from the shared list
 
     for sat in satellites:
         norad = sat.get("norad")
@@ -522,6 +565,14 @@ def main():
                     print(f"  {name}: TEMPORARY SatNOGS set (id {norad}), epoch "
                           + ("unreadable" if age is None else f"{age:.1f} days old")
                           + (" - WARNING: old for an estimate, expect pointing and Doppler errors" if age is None or age > TEMP_WARN_DAYS else ""))
+            else:
+                newer = newer_shared_set(norad, tle1, datetime.now(timezone.utc), shared_idx) if isinstance(norad, int) else None
+                if newer:
+                    tle0, tle1, tle2, how = newer
+                    print(f"  {name}: {how}")
+                    lines_out.extend((tle0, tle1, tle2))
+                    found_via_shared.append(name)
+                    continue
             lines_out.extend((tle0, tle1, tle2))
             found_via_satnogs.append(name)
             continue
@@ -597,7 +648,7 @@ def main():
             kept_previous.append(name)
         still_missing = [n for n in still_missing if n not in kept]
 
-    total_found = len(found_via_satnogs) + len(found_via_celestrak) + len(found_via_name)
+    total_found = len(found_via_satnogs) + len(found_via_shared) + len(found_via_celestrak) + len(found_via_name)
     if total_found == 0:
         sys.exit(f"No usable TLE data for any configured satellite from either source - "
                   f"refusing to overwrite {tle_path}. The existing file is untouched.")
@@ -615,8 +666,9 @@ def main():
         raise
 
     print(f"\nWrote {tle_path} ({total_found + len(kept_previous)} satellite(s) total).")
-    print(f"  {len(found_via_satnogs)} via SatNOGS, {len(found_via_celestrak)} via "
-          f"Celestrak fallback" + (f", {len(found_via_name)} by name search" if found_via_name else "")
+    print(f"  {len(found_via_satnogs)} via SatNOGS"
+          + (f", {len(found_via_shared)} from the shared Celestrak list (newer than SatNOGS's)" if found_via_shared else "")
+          + f", {len(found_via_celestrak)} via Celestrak fallback" + (f", {len(found_via_name)} by name search" if found_via_name else "")
           + (f", {len(kept_previous)} kept from the previous file (not refreshed)" if kept_previous else "") + ".")
     if custom_tle_path and os.path.exists(custom_tle_path):
         from tle_util import custom_problems
