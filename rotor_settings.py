@@ -5,6 +5,9 @@ How often and how far the antenna rotor is told to move, read from and written t
     rot_threshold_az_deg: 8.0     # optional: azimuth on its own (overrides rot_threshold_deg)
     rot_threshold_el_deg: 3.0     # optional: elevation on its own
     rot_min_interval_s: 5         # optional: never send a new command sooner than this after the last (default 0 = no limit)
+    rot_park_az: 5                # optional: with rot_park_el, where to leave the antenna when no pass is due soon
+    rot_park_el: 15
+    rot_park_gap_min: 20          # optional: park only when the next pass is more than this many minutes away (default 20)
 
 A command is sent only when BOTH hold: the satellite has drifted at least the threshold from where the rotor is
 now, and at least rot_min_interval_s seconds have passed since the last tracking command. The tools in this folder
@@ -17,7 +20,9 @@ import yaml
 
 DEFAULT_THRESHOLD_DEG = 5.0
 MAX_STEP_DEG = 45.0     # beyond this the lead-ahead search (which assumes the satellite keeps moving away) stops being reliable
-KEYS = ("rot_threshold_deg", "rot_threshold_az_deg", "rot_threshold_el_deg", "rot_min_interval_s")
+KEYS = ("rot_threshold_deg", "rot_threshold_az_deg", "rot_threshold_el_deg", "rot_min_interval_s",
+        "rot_park_az", "rot_park_el", "rot_park_gap_min")
+DEFAULT_PARK_GAP_MIN = 20.0
 
 
 def _num(cfg, key):
@@ -47,6 +52,29 @@ def effective(cfg, threshold_deg=None, min_interval_s=None):
     if interval is None or interval < 0:
         interval = 0.0
     return {"az": axis("rot_threshold_az_deg"), "el": axis("rot_threshold_el_deg"), "interval": float(interval)}
+
+
+def park_position(cfg):
+    """(az, el) to leave the antenna at when idle, or None when no usable park position is set (both keys are needed)."""
+    az, el = _num(cfg, "rot_park_az"), _num(cfg, "rot_park_el")
+    if az is None or el is None or not (0.0 <= az <= 360.0 and 0.0 <= el <= 90.0):
+        return None
+    return az, el
+
+
+def park_gap_min(cfg):
+    """Minutes: park only when the next pass starts more than this far away (default 20)."""
+    v = _num(cfg, "rot_park_gap_min")
+    return DEFAULT_PARK_GAP_MIN if v is None or v < 0 else v
+
+
+def park_problem(az, el):
+    """Why this park position can't be used, or None."""
+    if az is None or not 0.0 <= az <= 360.0:
+        return "The park azimuth must be a number from 0 to 360 degrees."
+    if el is None or not 0.0 <= el <= 90.0:
+        return "The park elevation must be a number from 0 to 90 degrees."
+    return None
 
 
 def problem(az, el, interval):

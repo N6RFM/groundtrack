@@ -162,6 +162,18 @@ target is accounted for rather than ignored.
   limit surfaced as advance information rather than something you
   discover mid-pass.
 
+- **`rot_park_az`** and **`rot_park_el`** (optional, both needed) - where to
+  leave the antenna when no pass is due soon, for example `5` and `15` (azimuth
+  0 to 360, elevation 0 to 90). When a pass ends and none is running,
+  `run_passes.py` sends the antenna there if the next approved pass starts more
+  than **`rot_park_gap_min`** minutes away (default `20`) or there is none; with
+  a pass sooner it points at where that pass rises, as before. Without these
+  keys the antenna stays where the last pass ended. If the lorascan scanner is
+  running and steering the same rotor it parks the antenna itself (its
+  Investigations page has its own park position), so groundtrack leaves that to
+  it; groundtrack asks `lorascan_url` once per pass end, and an unreachable
+  scanner counts as not running. Nothing moves at startup.
+
 They are set at the top level of `satellites.yaml` alongside
 `rot_host`/`rot_port` - not per-satellite, since they describe the physical
 rotor itself, not any one satellite:
@@ -172,6 +184,9 @@ rot_threshold_deg: 5.0      # optional - defaults to 5.0 if omitted
 rot_threshold_az_deg: 8.0   # optional - azimuth only (overrides rot_threshold_deg)
 rot_threshold_el_deg: 4.0   # optional - elevation only
 rot_min_interval_s: 5       # optional - at most one command every 5 s (0 = no limit)
+rot_park_az: 5              # optional - with rot_park_el: park here when no pass is due soon
+rot_park_el: 15
+rot_park_gap_min: 20        # optional - park only if the next pass is more than this many minutes away
 rot_max_deg_per_sec: 4.5    # optional - the peak-rate warning is simply
                             # off in plan_passes.py if this is omitted
 ```
@@ -181,8 +196,8 @@ You don't have to edit the file by hand. Three ways:
 - **GUI:** the **Rotor settings...** button next to Start run_passes.py
   (greyed out on a station with no rotor).
 - **Terminal:** `python3 set_rotor.py --step-deg 5 --min-interval 5`
-  (`--az-deg`, `--el-deg` for separate steps; `--show` prints what is in
-  effect). Only the `rot_*` lines are touched; your other lines and comments
+  (`--az-deg`, `--el-deg` for separate steps; `--park 5 15` / `--no-park` for the
+  park position; `--show` prints what is in effect). Only the `rot_*` lines are touched; your other lines and comments
   stay as they are.
 - **One run only:** `python3 run_passes.py --rot-threshold-deg 5
   --rot-min-interval 5` overrides the file for that run without saving

@@ -28,6 +28,7 @@ import yaml
 import os
 import errno
 import json
+import urllib.request
 from passinfo import stamp, track_text
 from datetime import datetime, timedelta, timezone
 from skyfield.api import load, wgs84, EarthSatellite
@@ -376,6 +377,48 @@ def preposition_for_next_pass(rot, passes, tles, sat_cfgs, ts, observer, now):
     rot.point(az_deg, el_deg)
     print(f"[{sat_cfg['name']}] pre-positioning rotor to az={az_deg:.1f} "
           f"el={el_deg:.1f} for its AOS in {format_countdown(nxt['aos_dt'] - now)}")
+
+
+def scanner_parks(cfg, timeout=1.5):
+    """True when the lorascan scanner is running, steers this rotor and has a park position: it parks the antenna itself
+    after a pass (Investigations page), so groundtrack leaves that to it. Only asked when satellites.yaml names
+    lorascan_hold_script; an unreachable scanner counts as not running."""
+    if not cfg.get("lorascan_hold_script"):
+        return False
+    url = str(cfg.get("lorascan_url") or "http://127.0.0.1:8080").rstrip("/")
+    try:
+        with urllib.request.urlopen(url + "/api/investigate?hours=1", timeout=timeout) as r:
+            d = json.load(r)
+    except Exception:
+        return False
+    return bool(d.get("rotor_on")) and bool(d.get("park"))
+
+
+def after_pass_action(park, gap_min, next_aos, now, scanner_parks_it):
+    """What to do with the rotor when a pass has ended and none is running: 'park' (go to the park position) or
+    'preposition' (point at where the next pass rises, as always). It parks only when a park position is set, the
+    lorascan scanner is not doing that itself, and the next pass is more than gap_min minutes away (or there is none)."""
+    if not park or scanner_parks_it:
+        return "preposition"
+    if next_aos is None or (next_aos - now).total_seconds() > gap_min * 60.0:
+        return "park"
+    return "preposition"
+
+
+def rest_after_pass(rot, cfg, passes, tles, sat_cfgs, ts, observer, now):
+    """Called where preposition_for_next_pass used to be: park the antenna (rot_park_az / rot_park_el in
+    satellites.yaml) when the next pass is far off, else point it at the next pass as before."""
+    if rot is None:
+        return
+    import rotor_settings
+    park = rotor_settings.park_position(cfg)
+    nxt = next((p["aos_dt"] for p in passes if p["aos_dt"] > now), None)
+    if park and after_pass_action(park, rotor_settings.park_gap_min(cfg), nxt, now, False) == "park" and not scanner_parks(cfg):
+        rot.point(park[0], park[1])
+        print(f"Rotor parked at az={park[0]:g} el={park[1]:g} (the next pass is "
+              + (f"in {format_countdown(nxt - now)}" if nxt else "not scheduled") + ")")
+        return
+    preposition_for_next_pass(rot, passes, tles, sat_cfgs, ts, observer, now)
 
 
 def range_km(sat, observer, t):
@@ -752,7 +795,7 @@ def main():
                         # this one - pre-positioning away and then back on every retry would
                         # be pointless motion - and not while another pass is still running
                         if not will_retry and not active and not args.no_preposition:
-                            preposition_for_next_pass(rot, passes, tles, sat_cfgs, ts, observer, now)
+                            rest_after_pass(rot, cfg, passes, tles, sat_cfgs, ts, observer, now)
                         crashed = True
                         continue
 
@@ -779,7 +822,7 @@ def main():
                         verify_pass_iq(sat_cfg, p, a.get("record_iq"), pass_t0.get(key, time.time()), notify_enabled)
                         del active[key]
                         if not active and not args.no_preposition:
-                            preposition_for_next_pass(rot, passes, tles, sat_cfgs, ts, observer, now)
+                            rest_after_pass(rot, cfg, passes, tles, sat_cfgs, ts, observer, now)
                     else:
                         dop = doppler_hz(sat, observer, t, sat_cfg["freq_hz"])
                         corrected = sat_cfg["freq_hz"] + dop
@@ -819,7 +862,7 @@ def main():
                         pass
                     active.pop(key, None)
                     if not active and not args.no_preposition:
-                        preposition_for_next_pass(rot, passes, tles, sat_cfgs, ts, observer, now)
+                        rest_after_pass(rot, cfg, passes, tles, sat_cfgs, ts, observer, now)
 
             # Doppler correction above recomputes every second regardless; the rotor only moves
             # when it has drifted enough to warrant a new lead-ahead target, not on a fixed

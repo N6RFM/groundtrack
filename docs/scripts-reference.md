@@ -66,8 +66,10 @@ python3 set_rotor.py --show                          # what is in effect
 python3 set_rotor.py --step-deg 5 --min-interval 5   # move only after 5 degrees of drift AND at most every 5 seconds
 python3 set_rotor.py --az-deg 8 --el-deg 4           # different steps per axis
 python3 set_rotor.py --min-interval 0                # no time limit (the default)
+python3 set_rotor.py --park 5 15                     # leave the antenna at azimuth 5, elevation 15 when no pass is due soon
+python3 set_rotor.py --no-park                       # stop parking
 ```
-Writes `rot_threshold_deg` / `rot_threshold_az_deg` / `rot_threshold_el_deg` / `rot_min_interval_s` at the top of the
+Writes `rot_threshold_deg` / `rot_threshold_az_deg` / `rot_threshold_el_deg` / `rot_min_interval_s` / `rot_park_az` / `rot_park_el` at the top of the
 station's `satellites.yaml` and changes nothing else in the file. Steps are above 0 and at most 45 degrees. Takes effect when
 `run_passes.py` next starts. Explained in [Tracking control](tracking-control.md).
 
