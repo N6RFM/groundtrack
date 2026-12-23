@@ -377,18 +377,13 @@ written in Alpha-5 form (101394 becomes `A1394`), which a Gpredict without Alpha
 
 ## Sharing a radio with a lorascan scanner
 
-If the same Airspy also runs an [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner between passes, only one of them
-can have it. Name lorascan's wrapper in the station's `satellites.yaml`:
+If the same Airspy also runs an [N6RFM/lorascan](https://github.com/N6RFM/lorascan) scanner between passes, only one of them can have it. Nothing needs
+adding to `satellites.yaml`: start the scanner with `--groundtrack ~/groundtrack --groundtrack-stations NAME` (the station's name from `radios.yaml`; add
+`--rotor --park AZ EL` to let it park the rotor too). It reads this station's pass list and `run_passes.lock`, lets go of the radio from 60 s before AOS to 30 s after LOS for
+every pass that is running, and tunes the radio to its own band again afterwards. With no `run_passes.py` running it keeps scanning.
 
-```
-lorascan_hold_script: ~/lorascan/tools/lorascan_hold.py
-lorascan_url: http://127.0.0.1:8080        # optional: the scanner's web UI (this is the default)
-```
-
-`run_passes.py` then launches every pass of that station through the wrapper: the scanner releases the radio, the flowgraph
-runs, `run_passes.py` ends it at LOS as always, and the scanner takes the radio back (the wrapper passes the SIGTERM on and
-hands the radio back; if it is killed the scanner takes the radio back by itself when its lease runs out). With no scanner
-running the flowgraph just starts. The flowgraph starts a few seconds after AOS, while the scanner lets go.
-
-A station's satellites on a different radio than the scanner's (an RTL-SDR beside an Airspy, say) add `lorascan_hold: false` to
-their entry so they don't stop the scanner for nothing. Leave both keys out and nothing changes.
+Two things to know. Your flowgraph tunes the shared radio to its own centre, and the scanner has to tune it back: a scanner sweeping a single slice sent the tune
+only once at start-up, which could leave the radio parked at a flowgraph's centre for minutes to hours after a pass and every frame labelled with the wrong frequency. A scanner
+sweeping two or more slices (for example `--band 435 437.7 --usable 1.7`) tunes again every 20 s and corrects this. And the old `lorascan_hold.py` wrapper no longer
+exists in lorascan; the `lorascan_hold_script` key in `satellites.yaml` is not needed and should be left out. A station's satellites on a different radio than the
+scanner's need no setting either: only passes of the stations named with `--groundtrack-stations` are yielded for.
