@@ -966,6 +966,11 @@ NORAD number is found too.
 is a library, with nothing to run. `python3 test_passcheck.py` is its offline self-test (also covers the
 name matcher and the overlap-priority rule); it touches no radio, network or station files.
 
+After a pass the IQ check looks in the sink's folder for files written during the pass. The Advanced File Sink names its file
+`<basefile>_<rate>SPS_<freq>Hz_<date>.<extension>` with an extension that follows the Input Type it is set to (`.iq`, `.sc16`, `.sc8`, ...), so any file with that
+naming counts, whatever its extension, as does any file with a known IQ suffix; notes and scripts in the same folder do not. The size it expects assumes
+8 bytes per sample, so a 16-bit recording is about half of that; the check calls a file SHORT only below 10% of it.
+
 ## satnogs_name.py - does this NORAD number belong to this name?
 
 One mistyped digit (BEE-1012 entered as 98917, not 98197) gives a satellite that never gets a TLE, with

@@ -73,6 +73,24 @@ with tempfile.TemporaryDirectory() as d:
     open(old, "wb").write(b"\0" * 10)
     os.utime(old, (t0 - 86400, t0 - 86400))
     expect("old files are not counted", len(passcheck.verify_iq(cfg, True, t0, t0 + 360)["files"]), 2)
+    # an Advanced File Sink set to a 16- or 8-bit integer type writes .sc16 / .sc8, not .iq
+    d2 = tempfile.mkdtemp(); cfg2 = make(d2); iq2 = os.path.join(d2, "iq"); os.makedirs(iq2, exist_ok=True); t2 = time.time()
+    expect("sc16 test: nothing written yet = MISSING", passcheck.verify_iq(cfg2, True, t2, t2 + 360)["status"], "MISSING")
+    with open(os.path.join(iq2, "oceansat3_2500000SPS_465988000Hz_2026_12_23_T13-05-31.sc16"), "wb") as f:
+        f.truncate(144_000_000)
+    r2 = passcheck.verify_iq(cfg2, True, t2, t2 + 360)
+    expect("a .sc16 recording is found (not MISSING)", (r2["status"], len(r2["files"])), ("OK", 1))
+    d3 = tempfile.mkdtemp(); cfg3 = make(d3); os.makedirs(os.path.join(d3, "iq"), exist_ok=True)
+    with open(os.path.join(d3, "iq", "x.sc8"), "wb") as f:
+        f.truncate(144_000_000)
+    expect("a .sc8 recording is found too", passcheck.verify_iq(cfg3, True, time.time() - 5, time.time() + 355)["status"], "OK")
+    d4 = tempfile.mkdtemp(); cfg4 = make(d4); iq4 = os.path.join(d4, "iq"); os.makedirs(iq4, exist_ok=True)
+    open(os.path.join(iq4, "README.txt"), "w").write("notes written during the pass")
+    open(os.path.join(iq4, "decoder.py"), "w").write("x = 1")
+    expect("notes and scripts in the folder are not recordings", passcheck.verify_iq(cfg4, True, time.time() - 5, time.time() + 355)["status"], "MISSING")
+    with open(os.path.join(iq4, "sat_2500000SPS_465988000Hz_2026_12_23_T13-05-31.newformat"), "wb") as f:
+        f.truncate(144_000_000)
+    expect("any extension counts when the sink's own naming is there", passcheck.verify_iq(cfg4, True, time.time() - 5, time.time() + 355)["status"], "OK")
 
 for mine, theirs, want in [("GEOSCAN-1", ["Geoscan-Edelveis"], True), ("BEE-1012", ["BEE-1012"], True),
                            ("BEE-1012", ["Protostar"], False), ("ERMINAZ-2V", ["ErminazV"], True),

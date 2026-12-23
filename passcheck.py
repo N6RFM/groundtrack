@@ -27,6 +27,8 @@ import yaml
 
 # The sink's input is complex float32: 8 bytes per sample, whatever its bits_per_sample says.
 BYTES_PER_SAMPLE = 8
+IQ_NAME = re.compile(r"_\d+SPS_\d+(\.\d+)?Hz_")   # the sink names every file <basefile>_<rate>SPS_<freq>Hz_<date>.<ext>, whatever the format
+IQ_SUFFIXES = (".iq", ".sc16", ".sc8", ".fc32", ".cf32", ".cfile", ".raw", ".cu8", ".cs16", ".wav", ".sigmf-data")
 SHORT_FRACTION = 0.10          # a file under 10% of the expected size counts as SHORT
 MIN_FREE_BYTES = 500 * 1024 * 1024
 STALE_TLE_DAYS = 14
@@ -158,9 +160,16 @@ def pre_pass_problems(sat_cfg, record_iq_value, pass_seconds, sat=None):
 
 
 def iq_files_since(basedir, since_ts):
-    """IQ files in the folder written to since `since_ts` (any name: a mistyped basefile must not hide a recording)."""
+    """IQ files in the folder written to since `since_ts` (any name: a mistyped basefile must not hide a recording).
+    The sink names its file <basefile>_<rate>SPS_<freq>Hz_<date>.<extension>, and the extension follows the format
+    chosen in its Input Type (.iq, .sc16, .sc8, ...), so a file counts when it has that naming or a known IQ suffix."""
     found = []
-    for path in glob.glob(os.path.join(basedir, "*.iq")):
+    paths = []
+    for path in glob.glob(os.path.join(basedir, "*")):
+        base = os.path.basename(path)
+        if os.path.isfile(path) and (IQ_NAME.search(base) or base.lower().endswith(IQ_SUFFIXES)):
+            paths.append(path)
+    for path in sorted(set(paths)):
         try:
             st = os.stat(path)
         except OSError:
