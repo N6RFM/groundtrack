@@ -76,7 +76,7 @@ function render(){
  document.getElementById("root").innerHTML=snap.stations.map(s=>{
   const title=(s.name?s.name.toUpperCase()+" - ":"")+esc(s.label||"Station")+(s.grid?` <span class="mut" style="font-weight:400">grid ${esc(s.grid)}</span>`:"");
   if(!s.configured)return `<div class="card"><h2>${title}</h2><div class="mut">No satellites.yaml here.</div></div>`;
-  const run=s.pid?`<span class="pill ok">run_passes running (PID ${s.pid})</span>`:`<span class="pill bad">run_passes NOT running</span>`;
+  const run=s.pid?`<span class="pill ok">run_passes running (PID ${s.pid})${(s.stale_code&&s.stale_code.length)?' - old code, restart':''}</span>`:`<span class="pill bad">run_passes NOT running</span>`;
   let next='<div class="mut">No upcoming approved passes.</div>';
   if(s.next){const n=s.next,live=t>=n.aos_ts&&t<n.los_ts;
    next=`<div class="next">${esc(n.name)} - ${live?'<span class="ok">ACTIVE, sets in '+human(n.los_ts-t)+'</span>':'in '+human(n.aos_ts-t)}</div>

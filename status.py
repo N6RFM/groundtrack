@@ -243,6 +243,15 @@ def collect(name, label, folder, hours, now):
     d["grid"] = maidenhead(gs.get("lat"), gs.get("lon")) if gs.get("lat") or gs.get("lon") else ""
 
     d["pid"] = pid = running_pid(folder)
+    d["stale_code"] = []
+    if pid:
+        try:
+            d["stale_code"] = [l.strip() for l in open(os.path.join(folder, "run_passes.stale")).read().splitlines() if l.strip()]
+        except OSError:
+            pass
+    if d["stale_code"]:
+        problems.append(f"run_passes.py (PID {pid}) is running old code: {', '.join(d['stale_code'])} changed after it started - "
+                        f"restart it when no pass is running (GUI: Stop, then Start run_passes.py)")
 
     # --- the queue
     sched = load_yaml(os.path.join(folder, "schedule.yaml")) or {}
@@ -352,7 +361,8 @@ def station_report(name, label, folder, hours, now):
     if not d["configured"]:
         print("  no satellites.yaml here - nothing to report.")
         return 1
-    print(f"  run_passes.py : {'running (PID %d)' % d['pid'] if d['pid'] else 'NOT running'}")
+    print(f"  run_passes.py : {'running (PID %d)' % d['pid'] if d['pid'] else 'NOT running'}"
+          + (" - OLD CODE, restart it" if d.get("stale_code") else ""))
     n = d["next"]
     if n:
         a, l = parse_dt(n["aos"]), parse_dt(n["los"])

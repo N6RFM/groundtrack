@@ -174,6 +174,7 @@ telemetry upload agent, but that block needs no entry here at all -
     freq_hz: 436210000
     script: flowgraphs/asrtussdv.py
     min_elev_deg: 15
+    # record_lead_min: 3     # optional: start recording this many minutes before the scheduled AOS (see scripts-reference.md)
     extra_outputs:
       - name: ssdv_viewer
         protocol: tcp_bridge

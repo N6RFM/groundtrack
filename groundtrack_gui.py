@@ -1634,29 +1634,30 @@ class GroundtrackGUI(tk.Tk):
         fields["norad"] = add_row(1, "NORAD id:", sat.get("norad", ""))
         fields["freq"] = add_row(2, "Downlink frequency (Hz):", sat.get("freq_hz", ""))
         fields["min_elev"] = add_row(3, "Min elevation (deg):", sat.get("min_elev_deg", 15))
+        fields["record_lead"] = add_row(4, "Record before AOS (min, 0 = off):", sat.get("record_lead_min", 0))
 
         if uses_relay:
-            fields["producer_port"] = add_row(4, "Producer port:", sat.get("producer_port", ""))
-            fields["consumer_port"] = add_row(5, "Consumer port:", sat.get("consumer_port", ""))
+            fields["producer_port"] = add_row(5, "Producer port:", sat.get("producer_port", ""))
+            fields["consumer_port"] = add_row(6, "Consumer port:", sat.get("consumer_port", ""))
         else:
             ttk.Label(win, text="(recording-only - no producer/consumer ports to edit)",
                       foreground="#666", font=("", 8)).grid(
-                row=4, column=0, columnspan=2, padx=10, sticky="w")
+                row=5, column=0, columnspan=2, padx=10, sticky="w")
 
         enabled_var = tk.BooleanVar(value=sat.get("enabled", True))
         dup_var = tk.BooleanVar(value=False)
         flags_row = ttk.Frame(win)
-        flags_row.grid(row=6, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 4))
+        flags_row.grid(row=7, column=0, columnspan=2, sticky="w", padx=10, pady=(8, 4))
         ttk.Checkbutton(flags_row, text="Enabled", variable=enabled_var).pack(side="left")
         ttk.Checkbutton(flags_row, text="Allow duplicate NORAD (same satellite, other "
                                         "frequency)", variable=dup_var).pack(
             side="left", padx=(14, 0))
 
         ttk.Label(win, text="Extra outputs (direct connections, bypassing relay.py):",
-                  font=("", 9)).grid(row=7, column=0, columnspan=2, padx=10,
+                  font=("", 9)).grid(row=8, column=0, columnspan=2, padx=10,
                                       pady=(6, 2), sticky="w")
         extra_frame = ttk.Frame(win)
-        extra_frame.grid(row=8, column=0, columnspan=2, padx=10, pady=(0, 4), sticky="w")
+        extra_frame.grid(row=9, column=0, columnspan=2, padx=10, pady=(0, 4), sticky="w")
 
         extra_list = tk.Listbox(extra_frame, height=3, width=42)
         extra_list.pack(side="left")
@@ -1720,13 +1721,13 @@ class GroundtrackGUI(tk.Tk):
         ttk.Label(win, text="(extra output changes above apply immediately, "
                              "separately from Save below)",
                   foreground="#666", font=("", 8)).grid(
-            row=9, column=0, columnspan=2, padx=10, sticky="w")
+            row=10, column=0, columnspan=2, padx=10, sticky="w")
 
         status_label = ttk.Label(win, text="", foreground="#a00", wraplength=340)
-        status_label.grid(row=10, column=0, columnspan=2, padx=10, pady=(4, 0))
+        status_label.grid(row=11, column=0, columnspan=2, padx=10, pady=(4, 0))
 
         button_row = ttk.Frame(win)
-        button_row.grid(row=11, column=0, columnspan=2, pady=10)
+        button_row.grid(row=12, column=0, columnspan=2, pady=10)
 
         def submit():
             args = [sys.executable, station.script_path("edit_satellite.py"), name]
@@ -1749,6 +1750,15 @@ class GroundtrackGUI(tk.Tk):
             min_elev = fields["min_elev"].get().strip()
             if min_elev and float(min_elev) != float(sat.get("min_elev_deg", 15)):
                 args += ["--min-elev", min_elev]
+
+            lead = fields["record_lead"].get().strip()
+            try:
+                lead_changed = lead != "" and float(lead) != float(sat.get("record_lead_min", 0) or 0)
+            except ValueError:
+                status_label.config(text="Record before AOS must be a number of minutes (0 to 30)", foreground="#a00")
+                return
+            if lead_changed:
+                args += ["--record-lead", lead]
 
             if uses_relay:
                 prod = fields["producer_port"].get().strip()

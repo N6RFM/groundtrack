@@ -44,7 +44,28 @@ the rotor, and stops the flowgraph at the scheduled LOS (or earlier, if
 live elevation drops below `min_elev_deg` first - a safety net for TLE
 drift since planning). It reads the TLE file when it starts and again at each pass start if the file changed, so an
 `update_tle.py` run while it is running is picked up; a satellite with no TLE at all is skipped with a clear message
-(logged as `skipped`, reason `no TLE`). Run with `--verbose` to print every update:
+(logged as `skipped`, reason `no TLE`).
+
+**Starting a recording before AOS.** A scheduled AOS is when the satellite rises above that satellite's `min_elev_deg`. To start a satellite's
+flowgraph, and so its IQ recording, a few minutes earlier, add `record_lead_min` to its entry in `satellites.yaml`:
+
+```yaml
+  - name: Oceansat 3
+    min_elev_deg: 15.0
+    record_lead_min: 3        # start 3 minutes before the scheduled AOS (0 to 30; leave it out for none)
+```
+
+You can set it in the GUI (Edit satellite, "Record before AOS (min, 0 = off)") or with `python3 edit_satellite.py "Oceansat 3" --record-lead 3`
+(`--record-lead 0` removes it). To start when the satellite rises through a given elevation instead of a fixed number of minutes before, use `record_from_elev_deg`, for example
+`record_from_elev_deg: 0` to start at the horizon, whatever that pass's geometry (the time from 0 to `min_elev_deg` differs from pass to pass).
+It must be from 0 up to (not including) the satellite's `min_elev_deg`. If both are set, whichever starts earlier wins.
+
+These apply to that satellite only. From the early start the Doppler-corrected frequency is sent as usual; the elevation safety net is held off until the
+scheduled AOS (the satellite is below `min_elev_deg` on purpose); and the rotor starts to follow the satellite as soon as it is above the horizon (with
+`record_lead_min` alone, before that, it stays where it was pre-positioned for the pass). If the radio is still busy with the previous pass the early
+start waits until it is free (and then starts late, as before). `plan_passes.py` still plans on the scheduled times, so it does not know about the extra
+minutes when it looks for overlaps. `preflight.py` / `doctor.py` check the values.
+Run with `--verbose` to print every update:
 ```
 python3 run_passes.py --verbose
 python3 run_passes.py --verbose --rot-threshold-deg 5 --rot-min-interval 5   # this run only: rotor moves after 5 degrees, at most every 5 s
@@ -970,6 +991,11 @@ After a pass the IQ check looks in the sink's folder for files written during th
 `<basefile>_<rate>SPS_<freq>Hz_<date>.<extension>` with an extension that follows the Input Type it is set to (`.iq`, `.sc16`, `.sc8`, ...), so any file with that
 naming counts, whatever its extension, as does any file with a known IQ suffix; notes and scripts in the same folder do not. The size it expects assumes
 8 bytes per sample, so a 16-bit recording is about half of that; the check calls a file SHORT only below 10% of it.
+
+`run_passes.py` reads `passcheck.py` again from disk for every pre- and post-pass check, so an installed fix to the checks applies to the next pass with no restart.
+For any other file it has loaded, it notices when the file changes on disk after it started: it prints a NOTE, writes the names to `run_passes.stale` in the
+station folder, and `status.py` and the dashboard then show "old code, restart" as a problem until it is restarted (do that when no pass is running).
+`update_computer.py` mentions it too when it installs while a `run_passes.py` is running.
 
 ## satnogs_name.py - does this NORAD number belong to this name?
 

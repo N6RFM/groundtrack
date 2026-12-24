@@ -218,6 +218,17 @@ def static_checks(cfg_path):
         for field in ("norad", "freq_hz", "script", "min_elev_deg"):
             check(f"{name}.{field} present", field in sat)
 
+        if "record_from_elev_deg" in sat:
+            fe, me = sat.get("record_from_elev_deg"), sat.get("min_elev_deg")
+            check(f"{name}.record_from_elev_deg is a number from 0 up to min_elev_deg ({me})",
+                  isinstance(fe, (int, float)) and not isinstance(fe, bool) and 0 <= fe < (me if isinstance(me, (int, float)) else 90),
+                  f"got {fe!r}")
+
+        if "record_lead_min" in sat:
+            lead = sat.get("record_lead_min")
+            check(f"{name}.record_lead_min is a number of minutes between 0 and 30",
+                  isinstance(lead, (int, float)) and not isinstance(lead, bool) and 0 <= lead <= 30, f"got {lead!r}")
+
         uses_relay = "producer_port" in sat or "consumer_port" in sat
         if uses_relay:
             for field in ("producer_port", "consumer_port"):

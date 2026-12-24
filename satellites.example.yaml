@@ -32,6 +32,8 @@ satellites:
     freq_hz: 435973000
     script: flowgraphs/geoscan1.py
     min_elev_deg: 15
+    # record_lead_min: 3   # optional: start the flowgraph (and its IQ recording) this many minutes BEFORE the scheduled AOS
+    # record_from_elev_deg: 0   # optional: or start when the satellite rises through this elevation (0 = the horizon); the earlier one wins
     producer_port: 9101   # flowgraph -> relay (internal, not for the decoder)
     consumer_port: 8101   # relay -> your downstream decoder connects here
 

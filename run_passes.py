@@ -38,6 +38,7 @@ SCHEDULE_PATH = "schedule.yaml"
 PASS_LOG_PATH = "pass_log.jsonl"
 SPEED_OF_LIGHT = 299792458.0
 LOCK_PATH = "run_passes.lock"
+STALE_PATH = "run_passes.stale"     # names of repo files that changed on disk after this process started (status.py / the dashboard read it)
 
 
 def notify(title, message):
@@ -98,6 +99,59 @@ def pass_key(p):
     """Identity of one queued pass - (norad, aos), the same pairing
     show_pass_log.py correlates on."""
     return (p["norad"], p["aos_dt"])
+
+
+MAX_RECORD_LEAD_MIN = 30
+
+
+def lead_seconds(sat_cfg):
+    """How many seconds before the scheduled AOS this satellite's flowgraph starts: its `record_lead_min` in satellites.yaml
+    (0 when absent, not a number, negative, or more than 30 minutes - those are ignored rather than trusted)."""
+    try:
+        m = float(sat_cfg.get("record_lead_min") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return m * 60.0 if 0 < m <= MAX_RECORD_LEAD_MIN else 0.0
+
+
+def start_elevation(sat_cfg):
+    """`record_from_elev_deg` in satellites.yaml: start recording when the satellite reaches this elevation, below the
+    min_elev_deg the pass is scheduled at (0 = at the horizon). None when absent or not a number from 0 up to min_elev_deg."""
+    v = sat_cfg.get("record_from_elev_deg")
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    top = sat_cfg.get("min_elev_deg")
+    return float(v) if v >= 0 and (not isinstance(top, (int, float)) or v < top) else None
+
+
+def early_start_dt(p, sat_cfg, sat, observer, ts):
+    """When this pass's flowgraph may start: record_lead_min before the scheduled AOS, or the moment the satellite rises through
+    record_from_elev_deg, whichever is earlier. Never later than the scheduled AOS."""
+    start = p["aos_dt"] - timedelta(seconds=lead_seconds(sat_cfg))
+    elev = start_elevation(sat_cfg)
+    if elev is not None and sat is not None:
+        try:
+            t0 = ts.from_datetime(p["aos_dt"] - timedelta(minutes=45))
+            t1 = ts.from_datetime(p["aos_dt"])
+            times, events = sat.find_events(observer, t0, t1, altitude_degrees=elev)
+            rises = [t.utc_datetime() for t, ev in zip(times, events) if ev == 0]
+            if rises:
+                start = min(start, rises[-1])
+        except Exception:
+            pass
+    return start
+
+
+def in_launch_window(p, sat_cfg, now, start_dt=None):
+    """True from the early start (`start_dt`, else `record_lead_min` before the scheduled AOS) until LOS."""
+    start = start_dt or p["aos_dt"] - timedelta(seconds=lead_seconds(sat_cfg or {}))
+    return start <= now < p["los_dt"]
+
+
+def below_min_elevation(el_deg, sat_cfg, p, now):
+    """The elevation safety net: below the satellite's min_elev_deg ends a pass - but never during an early start,
+    when it is below that elevation on purpose."""
+    return el_deg < sat_cfg["min_elev_deg"] and now >= p["aos_dt"]
 
 
 def launch_allowed(key, now, launch_attempts, finished_passes):
@@ -221,8 +275,8 @@ def precheck_pass(sat_cfg, pass_rec, record_iq_value, tle, strict, notify_enable
     """Looks for anything that would spoil this pass before it starts (passcheck.pre_pass_problems), prints
     it, logs it to pass_log.jsonl and, if desktop notifications are on, raises one. Returns True when
     the pass may launch: always, unless a "block" problem was found - or, with --strict-precheck, any problem."""
-    import passcheck
-    secs = (pass_rec["los_dt"] - pass_rec["aos_dt"]).total_seconds()
+    passcheck = fresh_passcheck()
+    secs = (pass_rec["los_dt"] - pass_rec["aos_dt"]).total_seconds() + max(lead_seconds(sat_cfg), 600.0 if start_elevation(sat_cfg) is not None else 0.0)
     problems = passcheck.pre_pass_problems(sat_cfg, record_iq_value, secs, tle)
     for sev, msg in problems:
         print(f"[{sat_cfg['name']}] PRE-PASS {'BLOCKED' if sev == 'block' else 'WARNING'}: {msg}")
@@ -236,11 +290,58 @@ def precheck_pass(sat_cfg, pass_rec, record_iq_value, tle, strict, notify_enable
     return not blocked
 
 
+_CODE_T0 = time.time()
+_stale = {"checked": 0.0, "names": None}
+
+
+def fresh_passcheck():
+    """passcheck.py, read from disk again: an installed fix to the pre- and post-pass checks applies to the very next pass,
+    without restarting a run_passes that has been up for days."""
+    import importlib
+    import passcheck
+    return importlib.reload(passcheck)
+
+
+def check_stale_code(now_ts=None, every_s=60.0):
+    """Names of repo .py files this process has loaded that changed on disk since it started (they need a restart to take
+    effect; passcheck.py is reloaded for each check and doesn't count). Prints a note when the set changes and keeps
+    STALE_PATH in step so status.py and the dashboard can say so. Never raises."""
+    now_ts = time.time() if now_ts is None else now_ts
+    if now_ts - _stale["checked"] < every_s:
+        return _stale["names"] or []
+    _stale["checked"] = now_ts
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        names = []
+        for mod in list(sys.modules.values()):
+            f = getattr(mod, "__file__", None)
+            if not f or not f.endswith(".py") or os.path.dirname(os.path.abspath(f)) != here:
+                continue
+            base = os.path.basename(f)
+            if base == "passcheck.py":
+                continue
+            if os.path.getmtime(f) > _CODE_T0 + 1:
+                names.append(base)
+        names = sorted(set(names))
+        if names != (_stale["names"] or []):
+            if names:
+                print(f"\nNOTE: {', '.join(names)} changed on disk after this run_passes started, so it is still running the old "
+                      f"code. Restart it when no pass is running (the IQ check is already up to date: it is reloaded for every pass).")
+                with open(STALE_PATH, "w") as fh:
+                    fh.write("\n".join(names))
+            elif os.path.exists(STALE_PATH):
+                os.remove(STALE_PATH)
+            _stale["names"] = names
+        return names
+    except Exception:
+        return []
+
+
 def verify_pass_iq(sat_cfg, pass_rec, record_iq_value, started_ts, notify_enabled):
     """After a pass: did the IQ really get written? Prints one line, logs an "iq_check" event, and
     raises a notification when it is MISSING or SHORT. Never raises."""
     try:
-        import passcheck
+        passcheck = fresh_passcheck()
         res = passcheck.verify_iq(sat_cfg, record_iq_value, started_ts, time.time())
         name = sat_cfg["name"]
         if res["status"] in ("OK", "SKIPPED"):
@@ -277,6 +378,9 @@ def acquire_lock():
     with open(LOCK_PATH, "w") as f:
         f.write(str(os.getpid()))
     atexit.register(lambda: os.path.exists(LOCK_PATH) and os.remove(LOCK_PATH))
+    if os.path.exists(STALE_PATH):
+        os.remove(STALE_PATH)      # a fresh process runs the code that is on disk now
+    atexit.register(lambda: os.path.exists(STALE_PATH) and os.remove(STALE_PATH))
 
 
 def load_yaml(path):
@@ -740,12 +844,13 @@ def main():
         _, value = build_launch_command(sat_cfgs[norad], first, args.record_iq, iq_capable, record_iq_ok)
         n_before = flagged
         import passcheck
-        secs = (first["los_dt"] - first["aos_dt"]).total_seconds()
+        secs = (first["los_dt"] - first["aos_dt"]).total_seconds() + max(lead_seconds(sat_cfgs[norad]), 600.0 if start_elevation(sat_cfgs[norad]) is not None else 0.0)
         for sev, msg in passcheck.pre_pass_problems(sat_cfgs[norad], value, secs, tles.get(norad)):
             print(f"  {'BLOCKED' if sev == 'block' else 'WARNING'}: {msg}")
             flagged += 1
     print("  all clear." if not flagged else f"  {flagged} problem(s) above - fix them before the pass, or it may not record.")
 
+    launch_at = {}   # pass_key -> when its flowgraph may start (before the scheduled AOS for record_lead_min / record_from_elev_deg)
     active = {}   # pass_key -> {"pass", "proc", "lane"}, in the order they started
     is_tty = sys.stdout.isatty()
     last_pass_status_print = None   # throttle for the during-pass tracking line
@@ -801,7 +906,7 @@ def main():
 
                     el_deg, az_deg = elevation_deg(sat, observer, t)
                     past_los = now >= p["los_dt"]
-                    below_elev = el_deg < sat_cfg["min_elev_deg"]
+                    below_elev = below_min_elevation(el_deg, sat_cfg, p, now)
                     if past_los or below_elev:
                         if is_tty:
                             clear_line()
@@ -827,7 +932,7 @@ def main():
                         dop = doppler_hz(sat, observer, t, sat_cfg["freq_hz"])
                         corrected = sat_cfg["freq_hz"] + dop
                         rigs[a["lane"]].set_freq(corrected)       # this pass's own Doppler, on its own receiver
-                        if p is steer:
+                        if p is steer and (now >= p["aos_dt"] or el_deg >= 0.0):   # an early start steers once it is above the horizon
                             maybe_update_rotor(rot, sat, observer, ts, now,
                                                 az_deg, el_deg, p["los_dt"],
                                                 threshold_deg=rot_limits["az"],
@@ -884,7 +989,10 @@ def main():
                 continue
 
             for p in passes:
-                if p["aos_dt"] <= now < p["los_dt"]:
+                pk = pass_key(p)
+                if pk not in launch_at and (p["aos_dt"] - now) <= timedelta(minutes=50) and sat_cfgs.get(p["norad"]):
+                    launch_at[pk] = early_start_dt(p, sat_cfgs[p["norad"]], tles.get(p["norad"]), observer, ts)
+                if in_launch_window(p, sat_cfgs.get(p["norad"]), now, launch_at.get(pk)):
                     key = pass_key(p)
                     if key in active or not launch_allowed(key, now, launch_attempts, finished_passes):
                         continue  # running, already ended, given up on, or waiting to retry
@@ -922,7 +1030,9 @@ def main():
                         tr = track_text(p)
                         print(f"\n=== {stamp()}  {sat_cfg['name']} pass starting - max el "
                               f"{p.get('max_elevation_deg', '?')} deg, LOS {p['los']}" + (f", {tr}" if tr else "") + " ===")
-                    print(f"[{sat_cfg['name']}] AOS - launching {sat_cfg['script']}"
+                    early = (p["aos_dt"] - now).total_seconds()
+                    print(f"[{sat_cfg['name']}] " + (f"{early / 60:.1f} min before AOS (record_lead_min)" if early > 1 else "AOS")
+                          + f" - launching {sat_cfg['script']}"
                           + (f" (attempt {attempt}/{MAX_LAUNCH_ATTEMPTS})"
                              if attempt > 1 else "") + note)
                     if notify_enabled and attempt == 1:
@@ -962,6 +1072,7 @@ def main():
                     print(status)
                     last_idle_status_print = now
 
+            check_stale_code()
             time.sleep(1)
     except KeyboardInterrupt:
         if is_tty:

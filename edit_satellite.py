@@ -18,6 +18,8 @@ Usage:
         # satellite on a different frequency); keep only one of them enabled
     python3 edit_satellite.py NAME --freq 437443000
     python3 edit_satellite.py NAME --min-elev 20
+    python3 edit_satellite.py NAME --record-lead 3
+        # start NAME's flowgraph and IQ recording 3 minutes before the scheduled AOS (0 removes it; 0 to 30)
     python3 edit_satellite.py NAME --producer-port 9107 --consumer-port 8107
     python3 edit_satellite.py NAME --priority 5
         # wins an overlap with any satellite of lower priority (default 0) on the same
@@ -152,6 +154,9 @@ def main():
                          "(the scheduler keys on NORAD); preflight fails if two are")
     ap.add_argument("--freq", type=int, default=None, help="downlink frequency in Hz")
     ap.add_argument("--min-elev", type=float, default=None)
+    ap.add_argument("--record-lead", type=float, default=None, metavar="MIN",
+                    help="start the flowgraph (and its IQ recording) this many minutes before the scheduled AOS, "
+                         "0 to 30; --record-lead 0 removes the setting")
     ap.add_argument("--priority", type=int, default=None,
                      help="who wins when two passes overlap on the same receiver: the higher number is "
                           "kept and the other skipped, with no question asked (default 0 for everyone; "
@@ -231,6 +236,17 @@ def main():
         changes.append(f"min_elev_deg: {sat.get('min_elev_deg')} -> {args.min_elev}")
         schedule_norads.add(sat.get('norad'))
         sat["min_elev_deg"] = args.min_elev
+
+    if args.record_lead is not None:
+        if not 0 <= args.record_lead <= 30:
+            sys.exit("--record-lead must be from 0 to 30 minutes")
+        old = float(sat.get("record_lead_min", 0) or 0)
+        if args.record_lead != old:
+            changes.append(f"record_lead_min: {old:g} -> {args.record_lead:g}")
+            if args.record_lead == 0:
+                sat.pop("record_lead_min", None)
+            else:
+                sat["record_lead_min"] = int(args.record_lead) if args.record_lead == int(args.record_lead) else args.record_lead
 
     if args.priority is not None and args.priority != int(sat.get("priority", 0) or 0):
         changes.append(f"priority: {sat.get('priority', 0)} -> {args.priority}")

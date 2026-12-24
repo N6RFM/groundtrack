@@ -228,6 +228,13 @@ def install_payload(repo):
         f.write(mine)
     names.append("update_computer.py")
     say(f"Installed {len(names)} files into {repo} (version {have} -> {PAYLOAD_VERSION}).")
+    try:
+        up = run(["pgrep", "-f", r"^[^ ]*python[0-9.]* +[^ ]*run_passes\.py"], repo, capture=True).stdout.split()
+    except Exception:
+        up = []
+    if up:
+        say(f"run_passes.py is running here (PID {', '.join(up)}). A running run_passes keeps the code it started with; status.py and the dashboard "
+            f"say 'old code' when a restart would matter, and the IQ check is reloaded for every pass anyway.")
     for n in names:
         run(["git", "add", n], repo)
     staged = run(["git", "diff", "--cached", "--name-only"], repo, capture=True).stdout.split()

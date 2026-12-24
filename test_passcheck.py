@@ -882,5 +882,107 @@ expect("end to end: ...and only the enabled missing one is reported as missing (
 if not _pr3.returncode == 1:
     print(_o3)
 
+# --- run_passes: the checks are re-read for every pass; a restart that matters is reported, not silent ---
+_e4 = tempfile.mkdtemp()
+for _f in os.listdir(os.path.dirname(os.path.abspath(__file__)) or "."):
+    if _f.endswith(".py") and not _f.startswith("test"):
+        shutil.copy(_f, _e4)
+_drv4 = os.path.join(_e4, "drive4.py")
+open(_drv4, "w").write("""import os, sys, time
+import run_passes as r
+import passinfo
+pc = r.fresh_passcheck()
+before = pc.SHORT_FRACTION
+# an installed fix to passcheck.py: edit the file on disk, no restart
+src = open("passcheck.py").read().replace("SHORT_FRACTION = 0.10", "SHORT_FRACTION = 0.5")
+open("passcheck.py", "w").write(src)
+after = r.fresh_passcheck().SHORT_FRACTION
+print("RELOAD", before, after)
+future = time.time() + 600
+os.utime("passcheck.py", (future, future))
+print("PASSCHECK_ONLY", r.check_stale_code(every_s=0), os.path.exists(r.STALE_PATH))
+os.utime("passinfo.py", (future, future))
+print("STALE", r.check_stale_code(every_s=0), os.path.exists(r.STALE_PATH), open(r.STALE_PATH).read().split())
+""")
+_pr4 = subprocess.run([sys.executable, _drv4], cwd=_e4, capture_output=True, text=True)
+_o4 = _pr4.stdout + _pr4.stderr
+expect("run_passes: an edited passcheck.py applies to the next check without a restart", "RELOAD 0.1 0.5" in _o4, True)
+expect("run_passes: a changed passcheck.py is not reported as needing a restart (it is reloaded)", "PASSCHECK_ONLY [] False" in _o4, True)
+expect("run_passes: another changed module is named and written for status.py", "STALE ['passinfo.py'] True ['passinfo.py']" in _o4, True)
+if not ("STALE" in _o4):
+    print(_o4)
+
+import status as _st
+from datetime import datetime as _dt, timezone as _tz
+_d5 = tempfile.mkdtemp()
+open(os.path.join(_d5, "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/a.txt\nsatellites:\n  - {name: ISS, norad: 25544, freq_hz: 145800000}\n")
+open(os.path.join(_d5, "run_passes.lock"), "w").write(str(os.getpid()))
+open(os.path.join(_d5, "run_passes.stale"), "w").write("passinfo.py\n")
+_c5 = _st.collect("beam", "Beam", _d5, 24, _dt.now(_tz.utc))
+expect("status: a running run_passes on old code is reported as a problem",
+       (_c5["stale_code"], any("running old code" in p for p in _c5["problems"])), (["passinfo.py"], True))
+os.remove(os.path.join(_d5, "run_passes.stale"))
+expect("status: no stale file, nothing reported", _st.collect("beam", "Beam", _d5, 24, _dt.now(_tz.utc))["stale_code"], [])
+
+# --- record_lead_min: a satellite's flowgraph may start before its scheduled AOS ---
+import run_passes as _rp
+from datetime import datetime as _d6, timedelta as _td6, timezone as _tz6
+_aos = _d6(2026, 12, 24, 20, 0, 0, tzinfo=_tz6.utc); _pp = {"aos_dt": _aos, "los_dt": _aos + _td6(minutes=8), "norad": 1}
+expect("lead: none set = 0 s", _rp.lead_seconds({}), 0.0)
+expect("lead: 3 minutes = 180 s", _rp.lead_seconds({"record_lead_min": 3}), 180.0)
+expect("lead: 2.5 minutes", _rp.lead_seconds({"record_lead_min": "2.5"}), 150.0)
+expect("lead: nonsense or out of range is ignored", [_rp.lead_seconds({"record_lead_min": v}) for v in ("x", -1, 31, None, 0)], [0.0] * 5)
+_noear = {"min_elev_deg": 15}; _ear = {"min_elev_deg": 15, "record_lead_min": 3}
+expect("lead: no lead, 1 min before AOS: not yet", _rp.in_launch_window(_pp, _noear, _aos - _td6(minutes=1)), False)
+expect("lead: 3 min lead, 2 min before AOS: launches", _rp.in_launch_window(_pp, _ear, _aos - _td6(minutes=2)), True)
+expect("lead: 3 min lead, 4 min before AOS: not yet", _rp.in_launch_window(_pp, _ear, _aos - _td6(minutes=4)), False)
+expect("lead: still open at AOS and closed at LOS", (_rp.in_launch_window(_pp, _ear, _aos), _rp.in_launch_window(_pp, _ear, _pp["los_dt"])), (True, False))
+expect("lead: a pass of a satellite no longer configured does not crash", _rp.in_launch_window(_pp, None, _aos), True)
+expect("safety net: ignored while the early start is below min elevation", _rp.below_min_elevation(-5.0, _ear, _pp, _aos - _td6(minutes=2)), False)
+expect("safety net: applies once the pass has begun", _rp.below_min_elevation(10.0, _ear, _pp, _aos + _td6(minutes=1)), True)
+expect("safety net: above min elevation never stops it", _rp.below_min_elevation(20.0, _ear, _pp, _aos + _td6(minutes=1)), False)
+
+# record_from_elev_deg: start when the satellite rises through a lower elevation than the scheduled AOS (e.g. the horizon)
+_t0e = _ts.utc(2024, 1, 2); _t1e = _ts.utc(2024, 1, 4)
+_tm, _ev = _iss.find_events(_obs, _t0e, _t1e, altitude_degrees=15.0)
+_rise = next(t for t, e in zip(_tm, _ev) if e == 0)
+_pe = {"aos_dt": _rise.utc_datetime(), "los_dt": _rise.utc_datetime() + _td6(minutes=6), "norad": 25544}
+_scfg = {"min_elev_deg": 15.0, "record_from_elev_deg": 0}
+_st = _rp.early_start_dt(_pe, _scfg, _iss, _obs, _ts)
+_el0 = (_iss - _obs).at(_ts.from_datetime(_st)).altaz()[0].degrees
+expect("from-elevation: starts before the scheduled AOS", 30 < (_pe["aos_dt"] - _st).total_seconds() < 1200, True)
+expect("from-elevation: the satellite is at the horizon (0 deg) at that moment", abs(_el0) < 0.5, True)
+expect("from-elevation: a larger lead wins when it is earlier",
+       _rp.early_start_dt(_pe, dict(_scfg, record_lead_min=30), _iss, _obs, _ts), _pe["aos_dt"] - _td6(minutes=30))
+expect("from-elevation: with neither setting the start is the AOS", _rp.early_start_dt(_pe, {"min_elev_deg": 15.0}, _iss, _obs, _ts), _pe["aos_dt"])
+expect("from-elevation: no orbit available falls back to the lead", _rp.early_start_dt(_pe, dict(_scfg, record_lead_min=2), None, _obs, _ts),
+       _pe["aos_dt"] - _td6(minutes=2))
+expect("from-elevation: values that make no sense are ignored",
+       [_rp.start_elevation(dict(min_elev_deg=15.0, record_from_elev_deg=v)) for v in (0, 5.5, 15, 20, -1, "x", True, None)],
+       [0.0, 5.5, None, None, None, None, None, None])
+expect("from-elevation: the launch window opens at that start", (_rp.in_launch_window(_pe, _scfg, _st - _td6(seconds=5), _st),
+       _rp.in_launch_window(_pe, _scfg, _st + _td6(seconds=5), _st)), (False, True))
+
+# edit_satellite.py --record-lead (what the GUI's "Record before AOS" field runs)
+_e9 = tempfile.mkdtemp(); os.makedirs(os.path.join(_e9, "beam"))
+for _f in os.listdir(os.path.dirname(os.path.abspath(__file__)) or "."):
+    if _f.endswith(".py") and not _f.startswith("test"):
+        shutil.copy(_f, _e9)
+open(os.path.join(_e9, "beam", "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/amateur.txt\nsatellites:\n"
+    "  - {name: Oceansat 3, norad: 54361, freq_hz: 465988000, script: flowgraphs/oceansat3.py, min_elev_deg: 15.0, enabled: true}\n"
+    "  - {name: Other, norad: 25544, freq_hz: 145800000, script: flowgraphs/other.py, min_elev_deg: 15.0, enabled: true}\n")
+def _lead(*a):
+    r = subprocess.run([sys.executable, os.path.join(_e9, "edit_satellite.py"), "Oceansat 3", *a], cwd=os.path.join(_e9, "beam"),
+                       capture_output=True, text=True, env=dict(os.environ, GROUNDTRACK_STATION="beam"))
+    y = _y.safe_load(open(os.path.join(_e9, "beam", "satellites.yaml")))["satellites"]
+    return r.returncode, y[0].get("record_lead_min"), y[1].get("record_lead_min")
+expect("edit_satellite --record-lead 3 sets it on that satellite only", _lead("--record-lead", "3"), (0, 3, None))
+expect("edit_satellite --record-lead 2.5 keeps the decimal", _lead("--record-lead", "2.5"), (0, 2.5, None))
+expect("edit_satellite --record-lead 0 removes the line", _lead("--record-lead", "0"), (0, None, None))
+_rc, _a, _b = _lead("--record-lead", "40")
+expect("edit_satellite --record-lead out of range is refused and changes nothing", (_rc != 0, _a, _b), (True, None, None))
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)
