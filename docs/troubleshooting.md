@@ -79,7 +79,15 @@ so it looks stuck. Name the station: `GROUNDTRACK_STATION=helix python3 prefligh
 **The GUI still shows something you changed, or a change doesn't show up**
 The GUI and `run_passes.py` are long-running programs; they keep the code they started with. After
 installing an update, close the GUI completely (`pkill -f groundtrack_gui.py`) and start it again.
-`run_passes.py` only needs restarting if `satellites.yaml`, the schedule or a flowgraph changed.
+`run_passes.py` only needs restarting if `satellites.yaml`, the schedule or a flowgraph changed (it says so itself: `status.py` and the dashboard show
+"old code, restart" when a changed file would matter, and it should be restarted between passes, never during one).
+The dashboard is the same: a column or check added by an update appears only after `systemctl --user restart groundtrack-dashboard.service`
+(or, if you started it by hand, after stopping and starting it; see [Scripts reference](scripts-reference.md#dashboardpy---the-same-report-as-a-live-web-page)).
+
+**`doctor` says freq or nfreq in the `.grc` differs from `satellites.yaml` freq_hz**
+The flowgraph tunes to the `freq` and `nfreq` variables inside the `.grc`, and GRC's Generate and the GUI's Regenerate .grc only recompile what is
+there. Run `python3 edit_satellite.py "NAME" --sync-grc` (GUI: Flowgraphs > Sync .grc frequency) to set both to `freq_hz` and recompile. Changing the
+frequency with `edit_satellite.py --freq` or the GUI's Edit satellite does this itself.
 
 **`preflight.py` fails with `embedded-block modules sit next to flowgraphs/<n>.py`, or a
 flowgraph dies at launch with `ModuleNotFoundError`**
