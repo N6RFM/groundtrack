@@ -320,15 +320,25 @@ python3 doctor.py --status
 
 Updates fields on an already-configured satellite - see
 [Adding a satellite](adding-satellites.md) for the
-full picture, including `extra_outputs` and `record_iq_toggle`. Only
-ever touches `satellites.yaml`, never the `.grc`, and only touches the
-specific fields you actually pass:
+full picture, including `extra_outputs` and `record_iq_toggle`. It changes
+`satellites.yaml`, and only the specific fields you actually pass. The one
+exception is the frequency, which also lives in the satellite's `.grc`
+(see below):
 ```
 python3 edit_satellite.py GEOSCAN-1 --freq 435970000
+python3 edit_satellite.py GEOSCAN-1 --sync-grc        # make the .grc's freq / nfreq equal freq_hz now
 python3 edit_satellite.py GEOSCAN-1 --enabled
 python3 edit_satellite.py GEOSCAN-1 --priority 5      # wins overlaps with lower-priority satellites on the same receiver
 python3 edit_satellite.py ASRTU-1_SSDV --record-iq-toggle
 ```
+**The frequency follows into the flowgraph.** `satellites.yaml` `freq_hz` is what `run_passes` uses for the Doppler correction; the flowgraph tunes
+to the `freq` and `nfreq` variables inside its `.grc`. GRC's Generate and the GUI's Regenerate .grc only recompile what the `.grc` already holds, so they never
+carried a changed frequency across. `--freq` (and the GUI's Edit satellite) now also sets `freq` and `nfreq` in the `.grc` to the same number and recompiles
+it with `grcc`; `--no-grc` skips that. `--sync-grc` does it without changing the yaml, to repair a flowgraph that has drifted, which is what the doctor check
+"freq in .grc matches satellites.yaml freq_hz" reports (its message names the command). Only a plain number is changed, by editing that one line of the
+file; a variable that is an expression such as `nfreq + 5000`, or a layout it doesn't recognise, is left alone and reported so you can set it in GRC. If `grcc`
+isn't installed on that computer the `.grc` is still updated and the message says to recompile (Regenerate .grc in the GUI). The code is `grc_freq.py`.
+
 **The queue follows the edit.** Changing a satellite's NORAD, its minimum elevation, or enabling or disabling it
 also updates `schedule.yaml` for you: passes that no longer apply are removed and the new ones are planned (over
 the stretch of time the queue already covers, at least 24 hours), approved as usual. Every other pass, its approval

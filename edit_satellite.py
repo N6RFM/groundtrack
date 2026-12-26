@@ -17,6 +17,9 @@ Usage:
         # second entry for a satellite another entry already has (e.g. same
         # satellite on a different frequency); keep only one of them enabled
     python3 edit_satellite.py NAME --freq 437443000
+        # also sets freq / nfreq in NAME's .grc to the same value and recompiles it (--no-grc leaves the .grc alone)
+    python3 edit_satellite.py NAME --sync-grc
+        # makes NAME's .grc freq / nfreq equal to its freq_hz now (repairs the doctor "freq in .grc matches" failure)
     python3 edit_satellite.py NAME --min-elev 20
     python3 edit_satellite.py NAME --record-lead 3
         # start NAME's flowgraph and IQ recording 3 minutes before the scheduled AOS (0 removes it; 0 to 30)
@@ -152,7 +155,10 @@ def main():
                          "second entry of the same satellite on a different frequency or "
                          "decode approach. Only one of the entries may be enabled at a time "
                          "(the scheduler keys on NORAD); preflight fails if two are")
-    ap.add_argument("--freq", type=int, default=None, help="downlink frequency in Hz")
+    ap.add_argument("--freq", type=int, default=None, help="downlink frequency in Hz (also sets freq / nfreq in its .grc and recompiles it)")
+    ap.add_argument("--no-grc", action="store_true", help="with --freq: change satellites.yaml only, leave the .grc alone")
+    ap.add_argument("--sync-grc", action="store_true",
+                    help="make this satellite's .grc freq / nfreq equal to its satellites.yaml freq_hz and recompile (no other change)")
     ap.add_argument("--min-elev", type=float, default=None)
     ap.add_argument("--record-lead", type=float, default=None, metavar="MIN",
                     help="start the flowgraph (and its IQ recording) this many minutes before the scheduled AOS, "
@@ -227,10 +233,12 @@ def main():
         sat["norad"] = args.norad
         grc_note_needed = True
 
+    freq_changed = False
     if args.freq is not None and args.freq != sat.get("freq_hz"):
         changes.append(f"freq_hz: {sat.get('freq_hz')} -> {args.freq}")
         sat["freq_hz"] = args.freq
-        grc_note_needed = True
+        freq_changed = True
+        grc_note_needed = args.no_grc      # otherwise the .grc is brought along below
 
     if args.min_elev is not None and args.min_elev != sat.get("min_elev_deg"):
         changes.append(f"min_elev_deg: {sat.get('min_elev_deg')} -> {args.min_elev}")
@@ -334,16 +342,24 @@ def main():
         changes.append(f"{'replaced' if replaced else 'added'} extra_output "
                         f"'{args.extra_output_name}'")
 
-    if not changes:
+    if not changes and not args.sync_grc:
         print(f"No changes given for {args.name} - nothing to do.")
         return
 
-    with open(CONFIG_PATH, "w") as f:
-        yaml.dump(cfg, f, sort_keys=False, default_flow_style=False)
+    if changes:
+        with open(CONFIG_PATH, "w") as f:
+            yaml.dump(cfg, f, sort_keys=False, default_flow_style=False)
 
-    print(f"Updated {args.name} in {CONFIG_PATH}:")
-    for c in changes:
-        print(f"  {c}")
+        print(f"Updated {args.name} in {CONFIG_PATH}:")
+        for c in changes:
+            print(f"  {c}")
+
+    if (freq_changed and not args.no_grc) or args.sync_grc:
+        import grc_freq
+        print(f"\nKeeping {args.name}'s flowgraph in step with freq_hz {sat.get('freq_hz')}:")
+        if not grc_freq.sync_and_compile(sat):
+            print(f"  (the flowgraph needs a look: open it in GRC, set freq and nfreq to {sat.get('freq_hz')}, Generate)")
+            grc_note_needed = True
 
     if schedule_norads:
         import schedule_sync

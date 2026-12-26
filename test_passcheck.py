@@ -1015,5 +1015,93 @@ finally:
 expect("max el: run_passes logs the peak with each event (and nothing when the pass has none)",
        [(r["norad"], r.get("max_el")) for r in _lg if r["norad"] in (5, 6)], [(5, 33.3), (6, None)])
 
+# --- grc_freq / edit_satellite: a frequency change reaches the flowgraph, not just satellites.yaml ---
+import grc_freq as _gf
+_GRC = """options:
+  parameters:
+    id: qmrkwt2
+blocks:
+- name: freq
+  id: parameter
+  parameters:
+    comment: 'live (Doppler) frequency'
+    type: eng_float
+    value: '436960000'
+- name: nfreq
+  id: parameter
+  parameters:
+    comment: ''
+    type: eng_float
+    value: '436960000'
+- name: offset
+  id: parameter
+  parameters:
+    type: eng_float
+    value: '50e3'
+connections:
+- [freq, '0', offset, '0']
+"""
+_dg = tempfile.mkdtemp(); _gp = os.path.join(_dg, "q.grc"); open(_gp, "w").write(_GRC)
+expect("grc_freq: reads freq and nfreq", _gf.read_vars(_gp), {"freq": "436960000", "nfreq": "436960000"})
+_ch, _left, _err = _gf.sync(_gp, 436950000)
+_after = open(_gp).read()
+expect("grc_freq: both variables changed, nothing else", (sorted(c[0] for c in _ch), _left, _err), (["freq", "nfreq"], [], None))
+expect("grc_freq: the file differs only on those two value lines",
+       [(a, b) for a, b in zip(_GRC.split("\n"), _after.split("\n")) if a != b],
+       [("    value: '436960000'", "    value: '436950000'")] * 2)
+expect("grc_freq: the other block is untouched", "value: '50e3'" in _after and "comment: 'live (Doppler) frequency'" in _after, True)
+expect("grc_freq: a second run finds nothing to do", _gf.sync(_gp, 436950000), ([], [], None))
+_gx = os.path.join(_dg, "x.grc"); open(_gx, "w").write(_GRC.replace("value: '436960000'\n- name: nfreq", "value: 'nfreq + 1e4'\n- name: nfreq"))
+_ch2, _left2, _err2 = _gf.sync(_gx, 437000000)
+expect("grc_freq: an expression is left alone and reported, the number is changed",
+       ([c[0] for c in _ch2], [l[0] for l in _left2], _err2), (["nfreq"], ["freq"], None))
+expect("grc_freq: a missing .grc is reported as an error, not a crash", _gf.sync(os.path.join(_dg, "none.grc"), 1)[2] is not None, True)
+expect("grc_freq: a flowgraph without freq / nfreq is left alone", _gf.sync(_gp.replace("q.grc", "none2.grc") if False else (lambda p: (open(p, "w").write("blocks:\n- name: a\n  id: x\n  parameters:\n    value: '1'\n"), p)[1])(os.path.join(_dg, "n.grc")), 437000000), ([], [], None))
+
+# end to end through edit_satellite.py in a station folder (no grcc here: the .grc is still edited, the recompile is reported)
+_e8 = tempfile.mkdtemp(); os.makedirs(os.path.join(_e8, "beam", "flowgraphs"))
+for _f in os.listdir(os.path.dirname(os.path.abspath(__file__)) or "."):
+    if _f.endswith(".py") and not _f.startswith("test"):
+        shutil.copy(_f, _e8)
+open(os.path.join(_e8, "beam", "flowgraphs", "qmrkwt2.grc"), "w").write(_GRC)
+open(os.path.join(_e8, "beam", "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/amateur.txt\nsatellites:\n"
+    "  - {name: QMR-KWT-2, norad: 67291, freq_hz: 436950000, script: flowgraphs/qmrkwt2.py, min_elev_deg: 15.0, enabled: true}\n"
+    "  - {name: Other, norad: 25544, freq_hz: 145800000, script: flowgraphs/other.py, min_elev_deg: 15.0, enabled: true}\n")
+def _es(*a):
+    r = subprocess.run([sys.executable, os.path.join(_e8, "edit_satellite.py"), *a], cwd=os.path.join(_e8, "beam"),
+                       capture_output=True, text=True, env=dict(os.environ, GROUNDTRACK_STATION="beam", PATH="/nonexistent"))
+    y = _y.safe_load(open(os.path.join(_e8, "beam", "satellites.yaml")))["satellites"][0]["freq_hz"]
+    return r.returncode, y, _gf.read_vars(os.path.join(_e8, "beam", "flowgraphs", "qmrkwt2.grc")), r.stdout + r.stderr
+_rc, _fy, _fv, _out = _es("QMR-KWT-2", "--sync-grc")
+expect("edit_satellite --sync-grc repairs a drifted flowgraph without touching the yaml",
+       (_rc, _fy, _fv), (0, 436950000, {"freq": "436950000", "nfreq": "436950000"}))
+expect("edit_satellite --sync-grc says what it did and that it could not recompile here", ("freq 436960000 -> 436950000" in _out, "grcc is not installed" in _out), (True, True))
+_rc, _fy, _fv, _out = _es("QMR-KWT-2", "--freq", "436955000")
+expect("edit_satellite --freq changes the yaml and the flowgraph together", (_rc, _fy, _fv), (0, 436955000, {"freq": "436955000", "nfreq": "436955000"}))
+_rc, _fy, _fv, _out = _es("QMR-KWT-2", "--freq", "436900000", "--no-grc")
+expect("edit_satellite --freq --no-grc leaves the flowgraph alone and says so",
+       (_rc, _fy, _fv, "only updates satellites.yaml" in _out), (0, 436900000, {"freq": "436955000", "nfreq": "436955000"}, True))
+_rc, _fy, _fv, _out = _es("QMR-KWT-2", "--sync-grc")
+expect("...and --sync-grc then brings it back", _fv, {"freq": "436900000", "nfreq": "436900000"})
+
+# the recompile step, with a stand-in grcc that records how it was called and writes the .py like the real one
+_fb = tempfile.mkdtemp(); _gl = os.path.join(_fb, "calls.txt")
+with open(os.path.join(_fb, "grcc"), "w") as _f:
+    _f.write("#!/bin/sh\necho \"$@\" >> %s\nout=$2; base=$(basename \"$3\" .grc); echo '# compiled' > \"$out/$base.py\"\n" % _gl)
+os.chmod(os.path.join(_fb, "grcc"), 0o755)
+os.makedirs(os.path.join(_e8, "beam", "flowgraphs"), exist_ok=True)
+_old_path = os.environ["PATH"]; os.environ["PATH"] = _fb + os.pathsep + _old_path
+_cwd8 = os.getcwd(); os.chdir(os.path.join(_e8, "beam"))
+try:
+    _said = []
+    _ok8 = _gf.sync_and_compile({"name": "QMR-KWT-2", "script": "flowgraphs/qmrkwt2.py", "freq_hz": 436960000}, say=_said.append)
+    _calls = open(_gl).read().strip()
+    _pyf = os.path.exists("flowgraphs/qmrkwt2.py")
+finally:
+    os.chdir(_cwd8); os.environ["PATH"] = _old_path
+expect("grc_freq: a change recompiles with grcc into the flowgraphs folder",
+       (_ok8, _calls, _pyf), (True, "-o flowgraphs flowgraphs/qmrkwt2.grc", True))
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)

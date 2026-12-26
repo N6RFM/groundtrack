@@ -58,6 +58,7 @@ STATION_EXEMPT = {
     "dashboard.py": "read-only web page: asks status.py for every station on this computer",
     "backup_state.py": "runs from the project root and visits every station folder itself",
     "setup_dashboard_tunnel.py": "installs services for the folder it is run from; no station state",
+    "grc_freq.py": "a library: edits the .grc it is handed (edit_satellite.py has already chosen the station)",
     "schedule_sync.py": "a library: works on the schedule.yaml of the station folder its caller already chose",
     "test_passcheck.py": "a self-test: builds its own temporary station folder, touches no real one",
     "test_lorascan_hold.py": "a self-test: only builds command lists in memory, touches no station",

@@ -393,7 +393,7 @@ def check_grc(name, grc_path, sat):
             except (TypeError, ValueError):
                 match = False
             check(f"{name}: {var} in .grc matches satellites.yaml freq_hz",
-                  match, f".grc={grc_val}  yaml={sat.get('freq_hz')}")
+                  match, f".grc={grc_val}  yaml={sat.get('freq_hz')}  (fix: python3 edit_satellite.py \"{name}\" --sync-grc)")
 
     import satnogs_name
     slug = os.path.splitext(os.path.basename(grc_path))[0]
