@@ -334,7 +334,7 @@ python3 edit_satellite.py ASRTU-1_SSDV --record-iq-toggle
 **The frequency follows into the flowgraph.** `satellites.yaml` `freq_hz` is what `run_passes` uses for the Doppler correction; the flowgraph tunes
 to the `freq` and `nfreq` variables inside its `.grc`. GRC's Generate and the GUI's Regenerate .grc only recompile what the `.grc` already holds, so they never
 carried a changed frequency across. `--freq` (and the GUI's Edit satellite) now also sets `freq` and `nfreq` in the `.grc` to the same number and recompiles
-it with `grcc`; `--no-grc` skips that. `--sync-grc` does it without changing the yaml, to repair a flowgraph that has drifted, which is what the doctor check
+it with `grcc`; `--no-grc` skips that. `--sync-grc` does it without changing the yaml, to repair a flowgraph that has drifted, which is what the Flowgraphs > Sync .grc frequency menu item in the GUI does for the selected satellite, and what the doctor check
 "freq in .grc matches satellites.yaml freq_hz" reports (its message names the command). Only a plain number is changed, by editing that one line of the
 file; a variable that is an expression such as `nfreq + 5000`, or a layout it doesn't recognise, is left alone and reported so you can set it in GRC. If `grcc`
 isn't installed on that computer the `.grc` is still updated and the message says to recompile (Regenerate .grc in the GUI). The code is `grc_freq.py`.

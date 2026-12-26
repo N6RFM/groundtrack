@@ -387,6 +387,7 @@ class GroundtrackGUI(tk.Tk):
             ("Flowgraphs", [
                 ("Build missing .grc...", self.build_grc_selected),
                 ("Regenerate .grc", self.regen_selected),
+                ("Sync .grc frequency", self.sync_grc_selected),
                 ("Vet .grc", self.vet_selected),
                 ("Vet --fix .grc", self.vet_fix_selected),
                 ("Suggest extra_outputs", self.suggest_extra_outputs_selected)]),
@@ -719,6 +720,17 @@ class GroundtrackGUI(tk.Tk):
         if "none found" not in sweep_output:
             self.log(f"$ grcc -o {os.path.dirname(grc_path)} {grc_path}\n\n{output}\n\n"
                       f"--- stray-file check ---\n{sweep_output}")
+        self.refresh()
+
+    def sync_grc_selected(self):
+        """Set freq and nfreq in the selected satellite's .grc to its
+        satellites.yaml freq_hz and recompile it (edit_satellite.py
+        --sync-grc). Regenerate .grc cannot do this: it only recompiles
+        what the .grc already holds."""
+        name = self.selected_name()
+        if not name:
+            return
+        self.run_cmd([sys.executable, station.script_path("edit_satellite.py"), name, "--sync-grc"])
         self.refresh()
 
     def _grc_path_for_selected(self):
