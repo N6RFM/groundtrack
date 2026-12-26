@@ -1016,7 +1016,8 @@ python3 status.py --clear         # mark the failed passes now reported as seen,
 ```
 For each station it shows whether `run_passes.py` is running, the next pass (countdown, local time, the
 rise > peak > set track), how many approved passes are queued, the passes of the last 24 hours with their
-IQ result, the TLE age and the free space in the IQ folder - then a **PROBLEMS** list, or "all clear".
+predicted peak elevation and IQ result (the peak comes from `pass_log.jsonl`, which carries it for passes run from now on; for older ones it is taken
+from the matching entry in `schedule.yaml` while that is still there, otherwise it shows as `-`), the TLE age and the free space in the IQ folder - then a **PROBLEMS** list, or "all clear".
 It reports a problem when nothing is queued (or the queue ends within 3 hours), when a pass is within an hour but
 `run_passes.py` is not running, when a recent pass crashed or its IQ file is MISSING or SHORT, when a TLE is over
 14 days old, when the IQ disk is nearly full, or when a compiled flowgraph has Record On Start frozen to False.

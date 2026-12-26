@@ -130,10 +130,12 @@ def correlate_log(path, since):
     for r in recs:
         try:
             key = (r["norad"], r["aos"])
-            e = entries.setdefault(key, {"satellite": r["satellite"], "aos": parse_dt(r["aos"]),
+            e = entries.setdefault(key, {"satellite": r["satellite"], "aos": parse_dt(r["aos"]), "norad": r["norad"],
                                          "los": parse_dt(r.get("los"))})
         except KeyError:
             continue
+        if r.get("max_el") is not None:
+            e["max_el"] = r["max_el"]
         ev = r.get("event")
         if ev == "started":
             e["started"] = True
@@ -288,6 +290,11 @@ def collect(name, label, folder, hours, now):
     log = correlate_log(os.path.join(folder, "pass_log.jsonl"), since)
     bad = 0
     acked = load_acks(folder)
+    peaks = {}          # (norad, aos second) -> predicted peak elevation, for log entries from before the log carried it
+    for p in sched.get("passes", []) or []:
+        a = parse_dt(p.get("aos"))
+        if a and p.get("max_elevation_deg") is not None and p.get("norad") is not None:
+            peaks[(int(p["norad"]), int(a.timestamp()))] = p["max_elevation_deg"]
     for e in log:
         outcome, iq = e.get("outcome"), e.get("iq")
         mark, level = classify(e, now)
@@ -303,7 +310,10 @@ def collect(name, label, folder, hours, now):
             extra = e["detail"]
         if e.get("warnings"):
             extra += f"  [{len(e['warnings'])} pre-pass warning(s)]"
-        d["recent"].append({"mark": mark, "level": level, "satellite": e["satellite"], "extra": extra.strip(),
+        max_el = e.get("max_el")
+        if max_el is None:
+            max_el = peaks.get((e["norad"], int(e["aos"].timestamp())))
+        d["recent"].append({"mark": mark, "level": level, "satellite": e["satellite"], "extra": extra.strip(), "max_el": max_el,
                             "aos": e["aos"].isoformat(), "aos_ts": e["aos"].timestamp(),
                             "local": e["aos"].astimezone().strftime("%a %H:%M")})
     if bad:
@@ -375,7 +385,8 @@ def station_report(name, label, folder, hours, now):
     if d["recent"]:
         print(f"  last {hours:g} h      : {len(d['recent'])} pass(es)")
         for e in d["recent"]:
-            print(f"      {e['mark']:<10} {e['local']}  {e['satellite']:<14}" + (f"  {e['extra']}" if e["extra"] else ""))
+            peak = f"{e['max_el']:>5.1f}°" if isinstance(e.get("max_el"), (int, float)) else "    - "
+            print(f"      {e['mark']:<10} {e['local']}  {e['satellite']:<14} {peak}" + (f"  {e['extra']}" if e["extra"] else ""))
     else:
         print(f"  last {hours:g} h      : no passes logged")
     if d["tle"]:

@@ -77,6 +77,12 @@ def log_pass_event(event, sat_cfg, pass_info, **extra):
             "aos": pass_info["aos_dt"].isoformat(),
             "los": pass_info["los_dt"].isoformat(),
         }
+        try:
+            peak = pass_info.get("max_elevation_deg")
+        except AttributeError:
+            peak = None
+        if peak is not None:
+            record["max_el"] = peak          # the predicted peak elevation, so a past pass can be listed with it
         record.update(extra)
         with open(PASS_LOG_PATH, "a") as f:
             f.write(json.dumps(record) + "\n")

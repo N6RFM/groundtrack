@@ -984,5 +984,36 @@ expect("edit_satellite --record-lead 0 removes the line", _lead("--record-lead",
 _rc, _a, _b = _lead("--record-lead", "40")
 expect("edit_satellite --record-lead out of range is refused and changes nothing", (_rc != 0, _a, _b), (True, None, None))
 
+# the "Last 24 h" list shows each pass's peak elevation: from the log when it carries it, else from the schedule
+import json as _j7
+import status as _status
+_d7 = tempfile.mkdtemp(); _n7 = _dt.now(_tz.utc)
+open(os.path.join(_d7, "satellites.yaml"), "w").write(
+    "ground_station: {lat: 33.0, lon: -97.0, alt_m: 200}\ntle_file: tle/a.txt\nsatellites:\n  - {name: ISS, norad: 25544, freq_hz: 145800000}\n")
+_a = {k: (_n7 - _td6(hours=h)).replace(microsecond=0) for k, h in (("A", 3), ("B", 2), ("C", 1))}
+with open(os.path.join(_d7, "pass_log.jsonl"), "w") as _f:
+    for _k, _nor, _sat, _pk in (("A", 1, "SAT-A", 45.2), ("B", 2, "SAT-B", None), ("C", 3, "SAT-C", None)):
+        for _ev in ("started", "completed"):
+            _r = {"timestamp": _a[_k].isoformat(), "event": _ev, "satellite": _sat, "norad": _nor,
+                  "aos": _a[_k].isoformat(), "los": (_a[_k] + _td6(minutes=8)).isoformat()}
+            if _pk is not None:
+                _r["max_el"] = _pk
+            _f.write(_j7.dumps(_r) + "\n")
+open(os.path.join(_d7, "schedule.yaml"), "w").write("passes:\n- {name: SAT-B, norad: 2, aos: '%s', los: '%s', approved: true, max_elevation_deg: 12.3}\n"
+                                                   % (_a["B"].isoformat(), (_a["B"] + _td6(minutes=8)).isoformat()))
+_c7 = _status.collect("beam", "Beam", _d7, 24, _n7)
+expect("max el: from the log when it carries it, else from the schedule, else nothing",
+       {r["satellite"]: r["max_el"] for r in _c7["recent"]}, {"SAT-A": 45.2, "SAT-B": 12.3, "SAT-C": None})
+_g = {"norad": 5, "aos_dt": _n7, "los_dt": _n7 + _td6(minutes=5), "max_elevation_deg": 33.3}
+_olddir = os.getcwd(); os.chdir(_d7)
+try:
+    _rp.log_pass_event("started", {"name": "X"}, _g)
+    _rp.log_pass_event("started", {"name": "Y"}, {"norad": 6, "aos_dt": _n7, "los_dt": _n7 + _td6(minutes=5)})
+    _lg = [_j7.loads(l) for l in open(os.path.join(_d7, "pass_log.jsonl")) if '"X"' in l or '"Y"' in l or '"norad": 5' in l or '"norad": 6' in l]
+finally:
+    os.chdir(_olddir)
+expect("max el: run_passes logs the peak with each event (and nothing when the pass has none)",
+       [(r["norad"], r.get("max_el")) for r in _lg if r["norad"] in (5, 6)], [(5, 33.3), (6, None)])
+
 print(f"\n{'ALL PASSED' if not failures else str(len(failures)) + ' FAILED'}")
 sys.exit(1 if failures else 0)
